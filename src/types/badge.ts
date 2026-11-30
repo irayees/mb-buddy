@@ -1,0 +1,149 @@
+export type ResponseType =
+  | 'short_text'
+  | 'long_text'
+  | 'number'
+  | 'date'
+  | 'photo'
+  | 'multi_photo'
+  | 'file'
+  | 'table'
+  | 'budget'
+  | 'activity_log'
+  | 'multi_part'
+  | 'acknowledgement';
+
+export interface FieldDefinition {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'currency' | 'date' | 'select';
+  placeholder?: string;
+  options?: string[];
+  required?: boolean;
+}
+
+export interface ResourceReference {
+  resourceId: string;
+  section?: string;
+  pageReference?: string;
+  note?: string;
+}
+
+export interface SubRequirementDefinition {
+  id: string;
+  number: string;
+  title?: string;
+  officialText: string;
+  responseType: Exclude<ResponseType, 'multi_part'>;
+  fields?: FieldDefinition[];
+  resourceRefs?: ResourceReference[];
+  helperPrompt?: string;
+}
+
+export interface RequirementDefinition {
+  id: string;
+  badgeId: string;
+  version: string;
+  number: string;
+  title?: string;
+  officialText: string;
+  responseType: ResponseType;
+  subRequirements?: SubRequirementDefinition[];
+  fields?: FieldDefinition[];
+  resourceRefs?: ResourceReference[];
+  helperPrompt?: string;
+  sortOrder: number;
+}
+
+export interface BadgeVersion {
+  versionId: string;
+  effectiveDate?: string;
+  sourceUrl?: string;
+  sourceLabel?: string;
+  lastVerified?: string;
+  requirements: RequirementDefinition[];
+}
+
+export interface BadgeDefinition {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string;
+  description: string;
+  activeVersion: string;
+  versions: Record<string, BadgeVersion>;
+}
+
+export interface CounselorInfo {
+  hasCounselor: boolean;
+  name: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface BadgeEnrollment {
+  id: string;
+  badgeId: string;
+  requirementVersion: string;
+  counselor: CounselorInfo;
+  startedAt?: unknown;
+  updatedAt?: unknown;
+  status: 'active' | 'workbook_complete';
+}
+
+export interface AttachmentMetadata {
+  id: string;
+  storagePath: string;
+  downloadUrl: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption?: string;
+  width?: number;
+  height?: number;
+  uploadedAt: string;
+}
+
+export interface BudgetEntry {
+  id: string;
+  date: string;
+  category: string;
+  description?: string;
+  plannedAmount: number;
+  actualAmount: number;
+}
+
+export interface TableRowEntry {
+  id: string;
+  values: Record<string, string | number>;
+}
+
+export interface StructuredResponseValue {
+  text?: string;
+  numberValue?: number | null;
+  dateValue?: string;
+  acknowledged?: boolean;
+  budgetEntries?: BudgetEntry[];
+  tableRows?: TableRowEntry[];
+  attachments?: AttachmentMetadata[];
+  parts?: Record<string, StructuredResponseValue>;
+}
+
+export interface RequirementResponseDoc {
+  requirementId: string;
+  responseData: StructuredResponseValue;
+  updatedAt?: unknown;
+}
+
+export interface LearningResource {
+  id: string;
+  badgeId: string;
+  title: string;
+  category: 'library' | 'resource';
+  type: 'pamphlet_placeholder' | 'official_guide' | 'worksheet' | 'calculator' | 'article';
+  description: string;
+  url?: string;
+  section?: string;
+  pageReference?: string;
+  source: string;
+  lastVerified?: string;
+}

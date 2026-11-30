@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /enrollments/{enrollmentId} {
+        allow read, write: if isOwner(uid);
+
+        match /responses/{requirementId} {
+          allow read, write: if isOwner(uid);
+        }
+
+        match /exports/{exportId} {
+          allow read, write: if isOwner(uid);
+        }
+      }
+    }
+
+    match /badgeDefinitions/{document=**} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /resources/{resourceId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+  }
+}

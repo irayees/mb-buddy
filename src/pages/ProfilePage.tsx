@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { signOutUser } from '../services/authService';
+import { saveScoutProfile } from '../services/profileService';
+import { ScoutProfile } from '../types/user';
+
+export function ProfilePage({
+  profile,
+  onSaved,
+}: {
+  profile: ScoutProfile;
+  onSaved: () => Promise<void>;
+}) {
+  const [firstName, setFirstName] = useState(profile.firstName);
+  const [lastName, setLastName] = useState(profile.lastName);
+  const [troopNumber, setTroopNumber] = useState(profile.troopNumber);
+  const [council, setCouncil] = useState(profile.council ?? '');
+  const [memberId, setMemberId] = useState(profile.memberId ?? '');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [legalNote, setLegalNote] = useState<'privacy' | 'terms' | null>(null);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatus('saving');
+    await saveScoutProfile(profile.uid, {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      troopNumber: troopNumber.trim(),
+      council: council.trim() || undefined,
+      memberId: memberId.trim() || undefined,
+    });
+    await onSaved();
+    setStatus('saved');
+  };
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-bold text-slate-900">Profile</h1>
+        <p className="text-sm text-slate-600 mt-1">{profile.email}</p>
+      </header>
+
+      <form
+        onSubmit={handleSave}
+        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm font-medium text-slate-700">
+            First name
+            <input
+              type="text"
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Last name
+            <input
+              type="text"
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+            />
+          </label>
+        </div>
+
+        <label className="block text-sm font-medium text-slate-700">
+          Troop number
+          <input
+            type="text"
+            value={troopNumber}
+            onChange={(e) => setTroopNumber(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+          />
+        </label>
+
+        <label className="block text-sm font-medium text-slate-700">
+          Council <span className="text-slate-400 font-normal">(optional)</span>
+          <input
+            type="text"
+            value={council}
+            onChange={(e) => setCouncil(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+          />
+        </label>
+
+        <label className="block text-sm font-medium text-slate-700">
+          Member ID <span className="text-slate-400 font-normal">(optional)</span>
+          <input
+            type="text"
+            value={memberId}
+            onChange={(e) => setMemberId(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+          />
+        </label>
+
+        <div className="flex items-center justify-between pt-2">
+          <button
+            type="submit"
+            disabled={status === 'saving'}
+            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+          >
+            {status === 'saving' ? 'Saving…' : 'Save Changes'}
+          </button>
+          {status === 'saved' && <span className="text-xs font-medium text-emerald-700">Saved ✓</span>}
+        </div>
+      </form>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="text-xs text-slate-500">
+            Merit Badge Workbook v1.0.0 • Independent Scout utility (not affiliated with Scouting America)
+          </div>
+          <button
+            type="button"
+            onClick={() => signOutUser()}
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 shrink-0 ml-4"
+          >
+            Sign Out
+          </button>
+        </div>
+
+        <div className="flex gap-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+          <button
+            type="button"
+            onClick={() => setLegalNote(legalNote === 'privacy' ? null : 'privacy')}
+            className="underline hover:text-slate-800"
+          >
+            Privacy
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalNote(legalNote === 'terms' ? null : 'terms')}
+            className="underline hover:text-slate-800"
+          >
+            Terms
+          </button>
+        </div>
+
+        {legalNote === 'privacy' && (
+          <p className="text-xs text-slate-600 bg-slate-50 rounded-xl p-3">
+            Privacy Placeholder: Your workbook entries, profile details, and uploaded evidence are scoped privately to your authenticated Firebase user account and are not shared publicly.
+          </p>
+        )}
+        {legalNote === 'terms' && (
+          <p className="text-xs text-slate-600 bg-slate-50 rounded-xl p-3">
+            Terms Placeholder: This tool helps Scouts organize merit badge notes and generate PDF workbooks. Official advancement approval remains solely with your merit badge counselor.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

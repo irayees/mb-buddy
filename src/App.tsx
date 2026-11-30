@@ -1,0 +1,57 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './hooks/useAuth';
+import { useProfile } from './hooks/useProfile';
+import { AppShell } from './layouts/AppShell';
+import { AuthPage } from './pages/AuthPage';
+import { OnboardingPage } from './pages/OnboardingPage';
+import { HomePage } from './pages/HomePage';
+import { StartBadgePage } from './pages/StartBadgePage';
+import { BadgeWorkspacePage } from './pages/BadgeWorkspacePage';
+import { LibraryPage } from './pages/LibraryPage';
+import { ResourcesPage } from './pages/ResourcesPage';
+import { ProfilePage } from './pages/ProfilePage';
+
+function AuthenticatedRoutes() {
+  const { user, loading: authLoading } = useAuth();
+  const { profile, loading: profileLoading, refresh } = useProfile();
+
+  if (authLoading || (user && profileLoading)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        Loading Merit Badge Workbook…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
+
+  if (!profile || !profile.onboardingCompleted) {
+    return <OnboardingPage existingProfile={profile} onComplete={refresh} />;
+  }
+
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<HomePage profile={profile} />} />
+        <Route path="/badges/start" element={<StartBadgePage />} />
+        <Route path="/badges/:enrollmentId" element={<BadgeWorkspacePage profile={profile} />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/resources" element={<ResourcesPage />} />
+        <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AuthenticatedRoutes />
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
