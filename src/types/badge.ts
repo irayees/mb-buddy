@@ -26,6 +26,7 @@ export interface ResourceReference {
   section?: string;
   pageReference?: string;
   note?: string;
+  url?: string;
 }
 
 export interface SubRequirementDefinition {
@@ -69,6 +70,11 @@ export interface BadgeDefinition {
   slug: string;
   imageUrl: string;
   description: string;
+  isEagleRequired?: boolean;
+  eagleOptionGroup?: string;
+  category?: string;
+  safetyNotice?: string;
+  officialPageUrl?: string;
   activeVersion: string;
   versions: Record<string, BadgeVersion>;
 }
@@ -85,6 +91,7 @@ export interface BadgeEnrollment {
   badgeId: string;
   requirementVersion: string;
   counselor: CounselorInfo;
+  targetCompletionDate?: string;
   startedAt?: unknown;
   updatedAt?: unknown;
   status: 'active' | 'workbook_complete';
@@ -137,6 +144,7 @@ export interface RequirementResponseDoc {
 export interface LearningResource {
   id: string;
   badgeId: string;
+  requirementNumber?: string;
   title: string;
   category: 'library' | 'resource';
   type: 'pamphlet_placeholder' | 'official_guide' | 'worksheet' | 'calculator' | 'article';

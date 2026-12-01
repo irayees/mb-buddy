@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -20,7 +21,10 @@ export async function listUserEnrollments(uid: string): Promise<BadgeEnrollment[
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BadgeEnrollment, 'id'>) }));
 }
 
-export async function getEnrollment(uid: string, enrollmentId: string): Promise<BadgeEnrollment | null> {
+export async function getEnrollment(
+  uid: string,
+  enrollmentId: string
+): Promise<BadgeEnrollment | null> {
   const ref = doc(db, 'users', uid, 'enrollments', enrollmentId);
   const snap = await getDoc(ref);
   if (!snap.exists()) return null;
@@ -32,12 +36,14 @@ export async function createEnrollment(params: {
   badgeId: string;
   requirementVersion: string;
   counselor: CounselorInfo;
+  targetCompletionDate?: string;
 }): Promise<string> {
   const colRef = collection(db, 'users', params.uid, 'enrollments');
   const created = await addDoc(colRef, {
     badgeId: params.badgeId,
     requirementVersion: params.requirementVersion,
     counselor: params.counselor,
+    ...(params.targetCompletionDate ? { targetCompletionDate: params.targetCompletionDate } : {}),
     status: 'active',
     startedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -57,12 +63,60 @@ export async function updateEnrollmentCounselor(
   });
 }
 
+export async function updateEnrollmentTargetDate(
+  uid: string,
+  enrollmentId: string,
+  targetCompletionDate: string | null
+): Promise<void> {
+  const ref = doc(db, 'users', uid, 'enrollments', enrollmentId);
+  await updateDoc(ref, {
+    targetCompletionDate: targetCompletionDate || null,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function resetEnrollmentProgress(
+  uid: string,
+  enrollmentId: string
+): Promise<void> {
+  const responsesCol = collection(db, 'users', uid, 'enrollments', enrollmentId, 'responses');
+  const snap = await getDocs(responsesCol);
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+
+  const enrollmentRef = doc(db, 'users', uid, 'enrollments', enrollmentId);
+  await updateDoc(enrollmentRef, {
+    status: 'active',
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteEnrollment(uid: string, enrollmentId: string): Promise<void> {
+  const responsesCol = collection(db, 'users', uid, 'enrollments', enrollmentId, 'responses');
+  const exportsCol = collection(db, 'users', uid, 'enrollments', enrollmentId, 'exports');
+
+  const [respSnap, expSnap] = await Promise.all([getDocs(responsesCol), getDocs(exportsCol)]);
+  await Promise.all([
+    ...respSnap.docs.map((d) => deleteDoc(d.ref)),
+    ...expSnap.docs.map((d) => deleteDoc(d.ref)),
+  ]);
+
+  const enrollmentRef = doc(db, 'users', uid, 'enrollments', enrollmentId);
+  await deleteDoc(enrollmentRef);
+}
+
 export async function logWorkbookExport(params: {
   uid: string;
   enrollmentId: string;
   badgeVersion: string;
 }): Promise<void> {
-  const exportsCol = collection(db, 'users', params.uid, 'enrollments', params.enrollmentId, 'exports');
+  const exportsCol = collection(
+    db,
+    'users',
+    params.uid,
+    'enrollments',
+    params.enrollmentId,
+    'exports'
+  );
   await addDoc(exportsCol, {
     type: 'pdf',
     badgeVersion: params.badgeVersion,
@@ -91,9 +145,30 @@ export async function seedDemoPersonalManagement(uid: string): Promise<string> {
         },
         'pm-1b': {
           tableRows: [
-            { id: 'r1', values: { option: 'TrailLite 2P (REI)', price: 249.0, warranty: '1-year satisfaction guarantee, 3.4 lbs' } },
-            { id: 'r2', values: { option: 'SummitPro 2 (GearCo)', price: 215.0, warranty: 'Lifetime defect warranty, 3.8 lbs' } },
-            { id: 'r3', values: { option: 'CampBasic 2 (BigBox)', price: 129.0, warranty: '90-day limited, 5.1 lbs, fiberglass poles' } },
+            {
+              id: 'r1',
+              values: {
+                option: 'TrailLite 2P (REI)',
+                price: 249.0,
+                warranty: '1-year satisfaction guarantee, 3.4 lbs',
+              },
+            },
+            {
+              id: 'r2',
+              values: {
+                option: 'SummitPro 2 (GearCo)',
+                price: 215.0,
+                warranty: 'Lifetime defect warranty, 3.8 lbs',
+              },
+            },
+            {
+              id: 'r3',
+              values: {
+                option: 'CampBasic 2 (BigBox)',
+                price: 129.0,
+                warranty: '90-day limited, 5.1 lbs, fiberglass poles',
+              },
+            },
           ],
         },
         'pm-1c': {
@@ -105,10 +180,38 @@ export async function seedDemoPersonalManagement(uid: string): Promise<string> {
       parts: {
         'pm-2a': {
           budgetEntries: [
-            { id: 'b1', date: '2026-11-01', category: 'Income - Lawn Care', description: 'Neighbor yard cleanup', plannedAmount: 60, actualAmount: 65 },
-            { id: 'b2', date: '2026-11-04', category: 'Savings', description: 'Transfer to Troop camp fund', plannedAmount: 30, actualAmount: 30 },
-            { id: 'b3', date: '2026-11-09', category: 'Food & Snacks', description: 'After-school lunch', plannedAmount: 15, actualAmount: 12.4 },
-            { id: 'b4', date: '2026-11-15', category: 'School Supplies', description: 'Graphing notebook & pens', plannedAmount: 12, actualAmount: 14.25 },
+            {
+              id: 'b1',
+              date: '2026-11-01',
+              category: 'Income - Lawn Care',
+              description: 'Neighbor yard cleanup',
+              plannedAmount: 60,
+              actualAmount: 65,
+            },
+            {
+              id: 'b2',
+              date: '2026-11-04',
+              category: 'Savings',
+              description: 'Transfer to Troop camp fund',
+              plannedAmount: 30,
+              actualAmount: 30,
+            },
+            {
+              id: 'b3',
+              date: '2026-11-09',
+              category: 'Food & Snacks',
+              description: 'After-school lunch',
+              plannedAmount: 15,
+              actualAmount: 12.4,
+            },
+            {
+              id: 'b4',
+              date: '2026-11-15',
+              category: 'School Supplies',
+              description: 'Graphing notebook & pens',
+              plannedAmount: 12,
+              actualAmount: 14.25,
+            },
           ],
         },
         'pm-2b': {
