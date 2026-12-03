@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { writeFileSync } from 'node:fs';
 import { generateWorkbookPdf } from './workbookGenerator';
 import { BadgeDefinition, BadgeEnrollment, RequirementResponseDoc } from '../types/badge';
 import { ScoutProfile } from '../types/user';
@@ -25,5 +26,7 @@ describe('workbook PDF stress cases', () => {
     const result = await generateWorkbookPdf({ profile, enrollment, badge, version: badge.versions[badge.activeVersion], responses, download: false });
     expect(result.filename).toMatch(/Personal_Management_Test_Scout_/);
     expect(result.pageCount).toBeGreaterThan(1);
+    expect(result.pdfBytes.byteLength).toBeGreaterThan(10_000);
+    writeFileSync('/private/tmp/mb-buddy-stress.pdf', Buffer.from(result.pdfBytes));
   });
 });

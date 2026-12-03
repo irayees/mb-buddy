@@ -65,7 +65,7 @@ export function buildWorkbookFilename(badgeName: string, profile: ScoutProfile):
   return `${safeBadge}_${safeName || 'Scout'}_${dateStr}.pdf`;
 }
 
-export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<{ pageCount: number; filename: string }> {
+export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<{ pageCount: number; filename: string; pdfBytes: ArrayBuffer }> {
   const { profile, enrollment, badge, version, responses } = input;
 
   const needsLandscape = version.requirements.some((req) => req.pdf?.landscape || req.children?.some((child) => child.pdf?.landscape));
@@ -503,5 +503,5 @@ export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise
 
   const filename = buildWorkbookFilename(badge.name, profile);
   if (input.download !== false) doc.save(filename);
-  return { pageCount: doc.getNumberOfPages(), filename };
+  return { pageCount: doc.getNumberOfPages(), filename, pdfBytes: doc.output('arraybuffer') as ArrayBuffer };
 }
