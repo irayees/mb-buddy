@@ -1,0 +1,1141 @@
+{
+  "id": "personal-management",
+  "name": "Personal Management",
+  "slug": "personal-management",
+  "imageUrl": "emblem:personal-management",
+  "description": "Plan a major purchase, track a 13-week budget, understand saving, investing, insurance, credit, time management, and project planning.",
+  "isEagleRequired": true,
+  "category": "Eagle Required",
+  "officialPageUrl": "https://www.scouting.org/merit-badges/personal-management/",
+  "pamphletPdfUrl": "https://filestore.scouting.org/filestore/Merit_Badge_ReqandRes/Pamphlets/Personal%20Management.pdf",
+  "scoutShopUrl": "https://www.scoutshop.org/",
+  "activeVersion": "2026",
+  "versions": {
+    "2026": {
+      "versionId": "2026",
+      "effectiveDate": "2026-01-01",
+      "sourceUrl": "https://www.scouting.org/merit-badges/personal-management/",
+      "sourceLabel": "Scouting.org Official Personal Management Requirements",
+      "lastVerified": "2026-12-01",
+      "requirements": [
+        {
+          "id": "pm-1",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "1",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 1,
+          "subRequirements": [
+            {
+              "id": "pm-1a",
+              "number": "(a)",
+              "officialText": "Choose an item that your family might want to purchase that is considered a major expense.",
+              "responseType": "short_text"
+            },
+            {
+              "id": "pm-1b",
+              "number": "(b)",
+              "officialText": "Write a plan that tells how your family would save money for the purchase identified in requirement 1(a).",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-114",
+                  "title": "How To Create a Weekly Savings Plan (video)",
+                  "url": "https://youtu.be/WG7j91s-E20&t=37",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-115",
+                  "title": "Why and How To Save, Budgeting and Saving (video)",
+                  "url": "https://youtu.be/cnW_HDIBmz4",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-1b-1",
+              "number": "(b)(1)",
+              "officialText": "Discuss the plan with your counselor.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-1b-2",
+              "number": "(b)(2)",
+              "officialText": "Discuss the plan with your family.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-1b-3",
+              "number": "(b)(3)",
+              "officialText": "Discuss how other family needs must be considered in this plan.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-1c",
+              "number": "(c)",
+              "officialText": "Develop a written shopping strategy for the purchase identified in requirement 1(a).",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-116",
+                  "title": "How To Determine Product Quality (website)",
+                  "url": "https://awiseconsumer.com/how-to-determine-product-quality-before-buying/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-117",
+                  "title": "Can You Really Trust Online Reviews? (video)",
+                  "url": "https://youtu.be/MfriPbc8hxM",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-118",
+                  "title": "Inside the Consumer Reports Test Lab (video)",
+                  "url": "https://youtu.be/nRMp8tVrWk4",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-1c-1",
+              "number": "(c)(1)",
+              "officialText": "Determine the quality of the item or service (using consumer publications or rating systems).",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-119",
+                  "title": "How To Determine Product Quality (website)",
+                  "url": "https://awiseconsumer.com/how-to-determine-product-quality-before-buying/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-120",
+                  "title": "Can You Really Trust Online Reviews? (video)",
+                  "url": "https://youtu.be/MfriPbc8hxM",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-121",
+                  "title": "Inside the Consumer Reports Test Lab (video)",
+                  "url": "https://youtu.be/nRMp8tVrWk4",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-1c-2",
+              "number": "(c)(2)",
+              "officialText": "Comparison shop for the item. Find out where you can buy the item for the best price. (Provide prices from at least two different price sources.) Call around; study ads. Look for a sale or discount coupon. Consider alternatives. Can you buy the item used? Should you wait for a sale?",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-122",
+                  "title": "Get the Best Value Every Time You Shop (video)",
+                  "url": "https://youtu.be/hFvwIjFfo_s",
+                  "resourceType": "video"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "source",
+                  "label": "Store / Price Source",
+                  "type": "text",
+                  "placeholder": "Store 1 / Store 2 / Used"
+                },
+                {
+                  "key": "model",
+                  "label": "Model / Condition",
+                  "type": "text",
+                  "placeholder": "New / Refurbished / Used"
+                },
+                {
+                  "key": "price",
+                  "label": "Price ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "notes",
+                  "label": "Sale / Coupon / Alternative Notes",
+                  "type": "text",
+                  "placeholder": "Warranty, coupon, wait for sale?"
+                }
+              ]
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill Comparison Shopping Sheet (3 Sources)",
+              "targetPartId": "pm-1c-2",
+              "mode": "table",
+              "rows": [
+                {
+                  "source": "Price Source 1",
+                  "model": "New",
+                  "price": 0,
+                  "notes": ""
+                },
+                {
+                  "source": "Price Source 2",
+                  "model": "New (with sale/coupon)",
+                  "price": 0,
+                  "notes": ""
+                },
+                {
+                  "source": "Alternative / Used Option",
+                  "model": "Used / Alternative",
+                  "price": 0,
+                  "notes": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-2",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "2",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 2,
+          "subRequirements": [
+            {
+              "id": "pm-2a",
+              "number": "(a)",
+              "officialText": "Prepare a budget reflecting your expected income (allowance, gifts, wages), expenses, and savings for a period of 13 consecutive weeks.",
+              "responseType": "budget",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-123",
+                  "title": "How To Create a Budget for Beginners (video)",
+                  "url": "https://youtu.be/-cOjBanoNP0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-124",
+                  "title": "Budgeting Basics (video)",
+                  "url": "https://youtu.be/vUMV-XUdpuM",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-2b",
+              "number": "(b)",
+              "officialText": "Compare expected income with expected expenses.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-2b-1",
+              "number": "(b)(1)",
+              "officialText": "If expenses exceed budget income, determine steps to balance your budget.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-2b-2",
+              "number": "(b)(2)",
+              "officialText": "If income exceeds budget expenses, state how you would use the excess money (new goal, savings).",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-2c",
+              "number": "(c)",
+              "officialText": "Track and record your actual income, expenses, and savings for 13 consecutive weeks (the same 13-week period for which you budgeted). (You may use the forms provided in the Personal Management merit badge pamphlet, devise your own, or use a computer-generated version.) When complete, present the records showing the results to your counselor.",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "week",
+                  "label": "Week (1–13) & Dates",
+                  "type": "text",
+                  "placeholder": "Week 1"
+                },
+                {
+                  "key": "income",
+                  "label": "Actual Income ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "expenses",
+                  "label": "Actual Expenses ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "savings",
+                  "label": "Actual Savings ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "notes",
+                  "label": "Notes",
+                  "type": "text",
+                  "placeholder": "Variance or notes"
+                }
+              ]
+            },
+            {
+              "id": "pm-2d",
+              "number": "(d)",
+              "officialText": "Compare your budget with your actual income and expenses to understand when your budget worked and when it did not work. With your counselor, discuss what you might do differently the next time.",
+              "responseType": "long_text"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 13-Week Actuals Tracking Sheet",
+              "targetPartId": "pm-2c",
+              "mode": "table",
+              "rows": [
+                {
+                  "week": "Week 1",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 2",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 3",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 4",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 5",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 6",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 7",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 8",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 9",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 10",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 11",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 12",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                },
+                {
+                  "week": "Week 13",
+                  "income": 0,
+                  "expenses": 0,
+                  "savings": 0,
+                  "notes": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-3",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "3",
+          "officialText": "Discuss with your counselor FIVE of the following concepts:",
+          "responseType": "multi_part",
+          "sortOrder": 3,
+          "subRequirements": [
+            {
+              "id": "pm-3a",
+              "number": "(a)",
+              "officialText": "The emotions you feel when you receive money.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-3b",
+              "number": "(b)",
+              "officialText": "Your understanding of how the amount of money you have with you affects your spending habits.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-3c",
+              "number": "(c)",
+              "officialText": "Your thoughts when you buy something new and your thoughts about the same item three months later. Explain the concept of buyer's remorse.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-3d",
+              "number": "(d)",
+              "officialText": "How hunger affects you when shopping for food items (snacks, groceries).",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-3e",
+              "number": "(e)",
+              "officialText": "Your experience of an item you have purchased after seeing or hearing advertisements for it. Did the item work as well as advertised?",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-3f",
+              "number": "(f)",
+              "officialText": "Your understanding of what happens when you put money into a savings account.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-125",
+                  "title": "How To Choose the Right Savings Account (video)",
+                  "url": "https://youtu.be/sCiE4X_y1a0",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-3g",
+              "number": "(g)",
+              "officialText": "Charitable giving. Explain its purpose and your thoughts about it.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-126",
+                  "title": "What Is a Charity? (video)",
+                  "url": "https://youtu.be/PpEOk2botAo",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-3h",
+              "number": "(h)",
+              "officialText": "What you can do to better manage your money.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-127",
+                  "title": "Manage Money Effectively as a Teen (video)",
+                  "url": "https://youtu.be/SgQPzcb8Q-A",
+                  "resourceType": "video"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-4",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "4",
+          "officialText": "Explain the following to your counselor:",
+          "responseType": "multi_part",
+          "sortOrder": 4,
+          "subRequirements": [
+            {
+              "id": "pm-4a",
+              "number": "(a)",
+              "officialText": "The differences between saving and investing, including reasons for using one over the other.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-128",
+                  "title": "Why Invest? (website)",
+                  "url": "https://www.wellsfargo.com/goals-investing/saving-vs-investing/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-129",
+                  "title": "Saving vs Investing (video)",
+                  "url": "https://youtu.be/9tr_HxbAaU4",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-4b",
+              "number": "(b)",
+              "officialText": "The concepts of return on investment and risk and how they are related.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-130",
+                  "title": "Risk and Return (video)",
+                  "url": "https://youtu.be/acbV1-fErSI",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-4c",
+              "number": "(c)",
+              "officialText": "The concepts of simple interest and compound interest.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-131",
+                  "title": "Simple vs Compound Interest (video)",
+                  "url": "https://youtu.be/lMVwYoiiV0w",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-4d",
+              "number": "(d)",
+              "officialText": "The concept of diversification in investing.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-132",
+                  "title": "What Is Diversification? (video)",
+                  "url": "https://youtu.be/MZchH0Ddzn8",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-4e",
+              "number": "(e)",
+              "officialText": "Why it is important to save and invest for retirement.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-133",
+                  "title": "Why Plan for Retirement? (video)",
+                  "url": "https://youtu.be/J9lTE95LPaA",
+                  "resourceType": "video"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-5",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "5",
+          "officialText": "Explain to your counselor what the following investments are and how each works:",
+          "responseType": "multi_part",
+          "sortOrder": 5,
+          "subRequirements": [
+            {
+              "id": "pm-5a",
+              "number": "(a)",
+              "officialText": "Common stocks",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-5b",
+              "number": "(b)",
+              "officialText": "Mutual funds",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-5c",
+              "number": "(c)",
+              "officialText": "Life insurance",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-5d",
+              "number": "(d)",
+              "officialText": "A certificate of deposit (CD)",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-5e",
+              "number": "(e)",
+              "officialText": "A savings account",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-5f",
+              "number": "(f)",
+              "officialText": "A U.S. savings bond",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-134",
+              "title": "Every Type of Investment Explained (video)",
+              "url": "https://youtu.be/i-To1GILOhA",
+              "resourceType": "video"
+            }
+          ]
+        },
+        {
+          "id": "pm-6",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "6",
+          "officialText": "Explain to your counselor why people might purchase the following types of insurance and how they work:",
+          "responseType": "multi_part",
+          "sortOrder": 6,
+          "subRequirements": [
+            {
+              "id": "pm-6a",
+              "number": "(a)",
+              "officialText": "Automobile",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-6b",
+              "number": "(b)",
+              "officialText": "Health",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-6c",
+              "number": "(c)",
+              "officialText": "Homeowner's/renter's",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-6d",
+              "number": "(d)",
+              "officialText": "Whole life and term life",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-135",
+              "title": "Different Types of Insurance and Why You Need Them (website)",
+              "url": "https://www.allstate.com/resources/types-of-insurance",
+              "resourceType": "website"
+            }
+          ]
+        },
+        {
+          "id": "pm-7",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "7",
+          "officialText": "Explain to your counselor the following:",
+          "responseType": "multi_part",
+          "sortOrder": 7,
+          "subRequirements": [
+            {
+              "id": "pm-7a",
+              "number": "(a)",
+              "officialText": "What a loan is, what interest is, and how the annual percentage rate (APR) measures the true cost of a loan",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-136",
+                  "title": "What Is the Difference Between Interest and APR? (website)",
+                  "url": "https://www.investopedia.com/ask/answers/100314/what-difference-between-interest-and-apr.asp",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "pm-7b",
+              "number": "(b)",
+              "officialText": "The different ways to borrow money",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-137",
+                  "title": "Borrowing Money (video)",
+                  "url": "https://www.prageru.com/videos/borrowing",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-7c",
+              "number": "(c)",
+              "officialText": "The differences between a charge card, debit card, and credit card, including the costs and pitfalls of using these financial tools, and why it is unwise to make only the minimum payment on your credit card",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-138",
+                  "title": "Credit Cards vs Debit Cards (video)",
+                  "url": "https://youtu.be/mllbYh0DFMc",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-7d",
+              "number": "(d)",
+              "officialText": "Credit reports and how personal responsibility can affect your credit report",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-139",
+                  "title": "Your Credit Score Explained (video)",
+                  "url": "https://www.britannica.com/video/explanation-credit-scores/-279958",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "pm-7e",
+              "number": "(e)",
+              "officialText": "Ways to reduce or eliminate debt.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-140",
+                  "title": "Easy Steps to Eliminate Debt (video)",
+                  "url": "https://youtu.be/CHiOBzqcMV8",
+                  "resourceType": "video"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-8",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "8",
+          "officialText": "Demonstrate to your counselor your understanding of time management by doing the following:",
+          "responseType": "multi_part",
+          "sortOrder": 8,
+          "subRequirements": [
+            {
+              "id": "pm-8a",
+              "number": "(a)",
+              "officialText": "Write a to-do list of tasks or activities, such as homework assignments, chores, and personal projects, that must be done in the coming week. List these in order of importance to you.",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-142",
+                  "title": "Work Smart: How To Write a To-Do List (video)",
+                  "url": "https://youtu.be/fjjKuoeYP5A",
+                  "resourceType": "video"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "rank",
+                  "label": "Importance Rank",
+                  "type": "text",
+                  "placeholder": "1 (Highest)"
+                },
+                {
+                  "key": "task",
+                  "label": "Task / Activity",
+                  "type": "text",
+                  "placeholder": "Homework, chore, project"
+                },
+                {
+                  "key": "targetDay",
+                  "label": "Target Day",
+                  "type": "text",
+                  "placeholder": "Mon–Sun"
+                }
+              ]
+            },
+            {
+              "id": "pm-8b",
+              "number": "(b)",
+              "officialText": "Make a seven-day calendar or schedule. Put in your set activities, such as school classes, sports practices or games, jobs or chores, and/or Scout or place of worship or club meetings, then plan when you will do all the tasks from your to-do list between your set activities.",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-143",
+                  "title": "Master Time Management Tips for Teens (video)",
+                  "url": "https://youtu.be/OMcy0PD1jQc",
+                  "resourceType": "video"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "day",
+                  "label": "Day (1–7)",
+                  "type": "text",
+                  "placeholder": "Monday"
+                },
+                {
+                  "key": "setActivities",
+                  "label": "Set Activities",
+                  "type": "text",
+                  "placeholder": "School, practice, Scout meeting"
+                },
+                {
+                  "key": "plannedTasks",
+                  "label": "Planned To-Do Tasks & Times",
+                  "type": "text",
+                  "placeholder": "4:30 PM - Homework"
+                }
+              ]
+            },
+            {
+              "id": "pm-8c",
+              "number": "(c)",
+              "officialText": "Follow the one-week schedule you planned. Keep a daily diary or journal during each of the seven days of this week's activities, writing down when you completed each of the tasks on your to-do list compared to when you scheduled them.",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "day",
+                  "label": "Day (1–7)",
+                  "type": "text",
+                  "placeholder": "Monday"
+                },
+                {
+                  "key": "task",
+                  "label": "Task Completed",
+                  "type": "text",
+                  "placeholder": "Task from to-do list"
+                },
+                {
+                  "key": "comparison",
+                  "label": "Scheduled vs. Actual Completion Time",
+                  "type": "text",
+                  "placeholder": "Planned 4:30 PM / Done 5:00 PM"
+                }
+              ]
+            },
+            {
+              "id": "pm-8d",
+              "number": "(d)",
+              "officialText": "With your counselor, review your to-do list, one-week schedule, and diary/journal to understand when your schedule worked and when it did not work. Discuss what you might do differently the next time.",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-141",
+              "title": "Time Management for Teens (video)",
+              "url": "https://youtu.be/CBEQxJK9Y6Q",
+              "resourceType": "video"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 7-Day Calendar in (b)",
+              "targetPartId": "pm-8b",
+              "mode": "table",
+              "rows": [
+                {
+                  "day": "Monday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Tuesday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Wednesday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Thursday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Friday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Saturday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Sunday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                }
+              ]
+            },
+            {
+              "label": "Pre-fill 7-Day Diary in (c)",
+              "targetPartId": "pm-8c",
+              "mode": "table",
+              "rows": [
+                {
+                  "day": "Monday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Tuesday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Wednesday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Thursday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Friday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Saturday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Sunday",
+                  "task": "",
+                  "comparison": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pm-9",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "9",
+          "officialText": "Prepare a written project plan demonstrating the steps below, including the desired outcome. This is a project on paper, not a real-life project. Examples could include planning a camping trip, developing a community service project or a school or religious event, or creating an annual patrol plan with additional activities not already included in the troop annual plan. Discuss your completed project plan with your counselor.",
+          "responseType": "multi_part",
+          "sortOrder": 9,
+          "subRequirements": [
+            {
+              "id": "pm-9a",
+              "number": "(a)",
+              "officialText": "Define the project. What is your goal?",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-9b",
+              "number": "(b)",
+              "officialText": "Develop a timeline for your project that shows the steps you must take from beginning to completion.",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "step",
+                  "label": "Step / Milestone",
+                  "type": "text",
+                  "placeholder": "e.g., Reserve campsite"
+                },
+                {
+                  "key": "when",
+                  "label": "Target Date / Timeframe",
+                  "type": "text",
+                  "placeholder": "Week 1 / MM-DD"
+                },
+                {
+                  "key": "owner",
+                  "label": "Notes / Owner",
+                  "type": "text",
+                  "placeholder": "Details"
+                }
+              ]
+            },
+            {
+              "id": "pm-9c",
+              "number": "(c)",
+              "officialText": "Describe your project.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-9d",
+              "number": "(d)",
+              "officialText": "Develop a list of resources. Identify how these resources will help you achieve your goal.",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "resource",
+                  "label": "Resource / Equipment / People",
+                  "type": "text",
+                  "placeholder": "Item or support needed"
+                },
+                {
+                  "key": "purpose",
+                  "label": "How It Helps Achieve Your Goal",
+                  "type": "text",
+                  "placeholder": "Role in project"
+                }
+              ]
+            },
+            {
+              "id": "pm-9e",
+              "number": "(e)",
+              "officialText": "Develop a budget for your project.",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "item",
+                  "label": "Budget Item / Category",
+                  "type": "text",
+                  "placeholder": "Supplies, permits, food"
+                },
+                {
+                  "key": "cost",
+                  "label": "Estimated Cost ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "notes",
+                  "label": "Notes",
+                  "type": "text",
+                  "placeholder": "Funding / quantity"
+                }
+              ]
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-144",
+              "title": "How To Create a Project Plan (video)",
+              "url": "https://youtu.be/ntQ1Mx3GZwk",
+              "resourceType": "video"
+            }
+          ]
+        },
+        {
+          "id": "pm-10",
+          "badgeId": "personal-management",
+          "version": "2026",
+          "number": "10",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 10,
+          "subRequirements": [
+            {
+              "id": "pm-10a",
+              "number": "(a)",
+              "officialText": "Choose a career you might want to enter after high school or college graduation. Discuss with your counselor the needed qualifications, education, skills, and experience.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-145",
+                  "title": "Explore Career Possibilities (website)",
+                  "url": "https://bigfuture.collegeboard.org/explore-careers",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-146",
+                  "title": "Career Search: Pursuing Passion (video)",
+                  "url": "https://youtu.be/dMe69L-v4pI",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-147",
+                  "title": "The Cost of Education Careers and Education (video)",
+                  "url": "https://youtu.be/9TtKUydRfDM",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-148",
+                  "title": "10 Ways To Pay for College (website)",
+                  "url": "https://career.cornell.edu/blog/2025/03/05/10-ways-to-pay-for-college-scholarships-grants-and-more/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "pm-10b",
+              "number": "(b)",
+              "officialText": "Explain to your counselor what the associated costs might be to pursue this career, such as tuition, school or training supplies, and room and board. Explain how you could prepare for these costs and how you might make up for any shortfall.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "pm-10b-sheet",
+              "number": "(b) (Cost Sheet)",
+              "officialText": "Optional breakdown sheet of tuition, supplies, room and board, and funding plan:",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "expense",
+                  "label": "Education / Training Expense",
+                  "type": "text",
+                  "placeholder": "Tuition, Supplies, Room & Board"
+                },
+                {
+                  "key": "amount",
+                  "label": "Estimated Cost ($)",
+                  "type": "currency"
+                },
+                {
+                  "key": "funding",
+                  "label": "How You Will Prepare / Cover Shortfall",
+                  "type": "text",
+                  "placeholder": "Savings, scholarships, work"
+                }
+              ]
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill Career Cost Breakdown Sheet",
+              "targetPartId": "pm-10b-sheet",
+              "mode": "table",
+              "rows": [
+                {
+                  "expense": "Tuition & Fees",
+                  "amount": 0,
+                  "funding": ""
+                },
+                {
+                  "expense": "Books & Training Supplies",
+                  "amount": 0,
+                  "funding": ""
+                },
+                {
+                  "expense": "Room & Board",
+                  "amount": 0,
+                  "funding": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

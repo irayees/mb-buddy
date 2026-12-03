@@ -1,0 +1,850 @@
+{
+  "id": "citizenship-in-the-world",
+  "name": "Citizenship in the World",
+  "slug": "citizenship-in-the-world",
+  "imageUrl": "emblem:citizenship-in-the-world",
+  "description": "Examine global citizenship, comparative governments, international law, trade, diplomacy, and international organizations.",
+  "isEagleRequired": true,
+  "category": "Eagle Required",
+  "officialPageUrl": "https://www.scouting.org/merit-badges/citizenship-in-the-world/",
+  "digitalResourceGuideUrl": "https://www.scouting.org/skills/merit-badges/digital-resource-guides/citizenship-in-the-world/",
+  "pamphletPdfUrl": "https://filestore.scouting.org/filestore/Merit_Badge_ReqandRes/Pamphlets/Citizenship%20in%20the%20World.pdf",
+  "scoutShopUrl": "https://www.scoutshop.org/",
+  "activeVersion": "2026",
+  "versions": {
+    "2026": {
+      "versionId": "2026",
+      "effectiveDate": "2026-01-01",
+      "sourceUrl": "https://www.scouting.org/merit-badges/citizenship-in-the-world/",
+      "sourceLabel": "Scouting.org Official Citizenship in the World Requirements",
+      "lastVerified": "2026-12-01",
+      "requirements": [
+        {
+          "id": "cit-world-1",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "1",
+          "officialText": "Explain what citizenship in the world means to you and what you think it takes to be a good world citizen.",
+          "responseType": "long_text",
+          "sortOrder": 1,
+          "resourceRefs": [
+            {
+              "resourceId": "res-49",
+              "title": "What Does It Mean To Be a Global Citizen? (video)",
+              "url": "https://youtu.be/gfZgtP7VGGg",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-50",
+              "title": "What Is Global Citizenship? (video)",
+              "url": "https://youtu.be/IH8AmE6mV9k",
+              "resourceType": "video"
+            }
+          ]
+        },
+        {
+          "id": "cit-world-2",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "2",
+          "officialText": "Explain how one becomes a citizen in the United States, and explain the rights, duties, and obligations of U.S. citizenship. Discuss the similarities and differences between the rights, duties, and obligations of U.S. citizens and the citizens of two other countries.",
+          "responseType": "multi_part",
+          "sortOrder": 2,
+          "subRequirements": [
+            {
+              "id": "cit-world-2-us",
+              "number": "2 (U.S. Citizenship)",
+              "officialText": "How one becomes a citizen in the United States, and the rights, duties, and obligations of U.S. citizenship:",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-world-2-compare",
+              "number": "2 (3-Country Comparison Sheet)",
+              "officialText": "Compare rights, duties, and obligations of U.S. citizens and the citizens of two other countries:",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "country",
+                  "label": "Country",
+                  "type": "text",
+                  "placeholder": "United States / Country 2 / Country 3"
+                },
+                {
+                  "key": "rights",
+                  "label": "Key Rights",
+                  "type": "text",
+                  "placeholder": "Constitutional / legal rights"
+                },
+                {
+                  "key": "duties",
+                  "label": "Duties & Obligations",
+                  "type": "text",
+                  "placeholder": "Taxes, jury duty, voting, service"
+                },
+                {
+                  "key": "comparison",
+                  "label": "Similarities & Differences",
+                  "type": "text",
+                  "placeholder": "Compare with U.S."
+                }
+              ]
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-51",
+              "title": "What Is Citizenship? (video)",
+              "url": "https://youtu.be/JVXQvJvfuGw",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-52",
+              "title": "A Guide to the Bill of Rights (video)",
+              "url": "https://youtu.be/yYEfLm5dLMQ",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-53",
+              "title": "Duties and Obligations of Being a Filipino Citizen (video)",
+              "url": "https://youtu.be/TYtsc07PiLQ",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-54",
+              "title": "Fundamental Duties as a Citizen of India (video)",
+              "url": "https://youtu.be/fxnVVftKrhI",
+              "resourceType": "video"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 3-Country Comparison Sheet",
+              "targetPartId": "cit-world-2-compare",
+              "mode": "table",
+              "rows": [
+                {
+                  "country": "United States",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": "Baseline"
+                },
+                {
+                  "country": "Country 2",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": ""
+                },
+                {
+                  "country": "Country 3",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-world-3",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "3",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 3,
+          "subRequirements": [
+            {
+              "id": "cit-world-3a",
+              "number": "(a)",
+              "officialText": "Pick a current world event. In relation to this current event, discuss with your counselor how a country's national interest and its relationship with other countries might affect areas such as its security, its economy, its values, and the health of its citizens.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-55",
+                  "title": "National Interest in International Relations (video)",
+                  "url": "https://youtu.be/geCF1K76nEs",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-3b",
+              "number": "(b)",
+              "officialText": "Select a foreign country and discuss with your counselor how its geography, natural resources, and climate influence its economy and its global partnerships with other countries.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-56",
+                  "title": "Resource Transitions (website)",
+                  "url": "https://resourcetrade.earth",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-57",
+                  "title": "The Observatory of Economic Complexity (OEC) (website)",
+                  "url": "https://oec.world/en",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-58",
+                  "title": "USGS Geospatial Data Sources (website)",
+                  "url": "https://www.usgs.gov/educational-resources/usgs-geospatial-data-sources",
+                  "resourceType": "website"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-world-4",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "4",
+          "officialText": "Do TWO of the following:",
+          "responseType": "multi_part",
+          "sortOrder": 4,
+          "subRequirements": [
+            {
+              "id": "cit-world-4a",
+              "number": "(a)",
+              "officialText": "Explain international law and how it differs from national law. Explain the role of international law and how international law can be used as a tool for conflict resolution.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-59",
+                  "title": "National Law vs International Law (video)",
+                  "url": "https://youtu.be/-VSD2d35ijI",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-60",
+                  "title": "What Are Treaties and How Do They Work? (video)",
+                  "url": "https://youtu.be/C9m6IQX87G4",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-61",
+                  "title": "Why Do We Need International Law? (video)",
+                  "url": "https://youtu.be/ePV1J48cGYI",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4b",
+              "number": "(b)",
+              "officialText": "Using resources such as major daily newspapers, the internet (with your parent or guardian's permission), and news magazines, observe a current issue that involves international trade, foreign exchange, balance of payments, tariffs, and free trade. Explain what you have learned. Include in your discussion an explanation of why countries must cooperate in order for world trade and global competition to thrive.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-62",
+                  "title": "Free Trade Agreement (video)",
+                  "url": "https://youtu.be/1hY8OhTH6ag",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-63",
+                  "title": "What Is Free Trade? (video)",
+                  "url": "https://youtu.be/UGLPiyeQVxU",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-64",
+                  "title": "Balance of Payments & Foreign Reserves Explained (video)",
+                  "url": "https://youtu.be/QrAwFXiwPnQ",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-65",
+                  "title": "What Is Currency? Exchange Rates (video)",
+                  "url": "https://youtu.be/98U_Vb8rQfs",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-66",
+                  "title": "Free Trade and Protectionism (video)",
+                  "url": "https://youtu.be/_tmPnH-JkNg",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c",
+              "number": "(c)",
+              "officialText": "Select TWO of the following organizations and describe their role in the world.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-world-4c-1",
+              "number": "(c)(1)",
+              "officialText": "United Nations and United Nations Children's Fund (UNICEF)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-67",
+                  "title": "What Is the United Nations? (video)",
+                  "url": "https://youtu.be/Ttoad811t88",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-68",
+                  "title": "What Is UNICEF? (video)",
+                  "url": "https://youtu.be/cx0QyKoyU6A",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-2",
+              "number": "(c)(2)",
+              "officialText": "International Court of Justice (The World Court)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-69",
+                  "title": "What Is the International Court of Justice? (video)",
+                  "url": "https://youtu.be/kJKgYZfeMkE",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-70",
+                  "title": "International Court of Justice (website)",
+                  "url": "https://www.icj-cij.org/home",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-3",
+              "number": "(c)(3)",
+              "officialText": "International Criminal Police Organization (Interpol)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-71",
+                  "title": "What Is The INTERPOL? (video)",
+                  "url": "https://youtu.be/nQ1iFMlw0KI",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-72",
+                  "title": "INTERPOL (website)",
+                  "url": "https://www.interpol.int/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-4",
+              "number": "(c)(4)",
+              "officialText": "World Organization of the Scout Movement",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-73",
+                  "title": "World Organization Scout Movement (WOSM) (video)",
+                  "url": "https://youtu.be/EEyM_ChN1yM",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-74",
+                  "title": "World Scouting (website)",
+                  "url": "https://www.scout.org/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-5",
+              "number": "(c)(5)",
+              "officialText": "World Health Organization (WHO)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-75",
+                  "title": "The WHO Explained (video)",
+                  "url": "https://youtu.be/qhvx5oxbYn0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-76",
+                  "title": "World Health Organization (WHO) (website)",
+                  "url": "https://www.who.int/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-6",
+              "number": "(c)(6)",
+              "officialText": "Amnesty International",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-77",
+                  "title": "What Does Amnesty International Do? (video)",
+                  "url": "https://youtu.be/xLIndY8JuNk",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-78",
+                  "title": "Amnesty International (website)",
+                  "url": "https://www.amnesty.org/en/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-7",
+              "number": "(c)(7)",
+              "officialText": "International Federation of Red Cross and Red Crescent Societies (IFRC)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-79",
+                  "title": "Together We Are the International Federation of Red Cross and Red Crescent Societies (video)",
+                  "url": "https://youtu.be/ReE835-d8vk",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-80",
+                  "title": "IFRC (website)",
+                  "url": "https://www.ifrc.org/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-8",
+              "number": "(c)(8)",
+              "officialText": "Cooperative for American Relief Everywhere (CARE)",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-81",
+                  "title": "CARE International (video)",
+                  "url": "https://youtu.be/MfRlqpKo_t0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-82",
+                  "title": "CARE International (website)",
+                  "url": "https://www.care.org/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-4c-9",
+              "number": "(c)(9)",
+              "officialText": "European Union",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-83",
+                  "title": "What Is the European Union? (video)",
+                  "url": "https://youtu.be/8G1cds52Ko0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-84",
+                  "title": "European Union (website)",
+                  "url": "https://european-union.europa.eu/index_en",
+                  "resourceType": "website"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-world-5",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "5",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 5,
+          "subRequirements": [
+            {
+              "id": "cit-world-5a",
+              "number": "(a)",
+              "officialText": "Discuss the differences between constitutional and nonconstitutional governments.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-85",
+                  "title": "Constitutional vs Nonconstitutional Governments (website)",
+                  "url": "https://difbetween.com/constitutional-vs-nonconstitutional-governments.p15758/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-5b",
+              "number": "(b)",
+              "officialText": "Name at least five different types of governments currently in power in the world.",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-86",
+                  "title": "Types of Government Around the World: Country Comparison (website)",
+                  "url": "https://worldostats.com/politics/government-type-by-country/",
+                  "resourceType": "website"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "govType",
+                  "label": "Type of Government (1–5)",
+                  "type": "text",
+                  "placeholder": "e.g., Constitutional Republic"
+                },
+                {
+                  "key": "characteristics",
+                  "label": "How It Works",
+                  "type": "text",
+                  "placeholder": "How leaders are chosen & power is held"
+                },
+                {
+                  "key": "countries",
+                  "label": "Countries Using This Form",
+                  "type": "text",
+                  "placeholder": "Countries shown on map"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-5c",
+              "number": "(c)",
+              "officialText": "Show on a world map countries that use each of these five different forms of government.",
+              "responseType": "multi_photo",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-87",
+                  "title": "World Maps (website)",
+                  "url": "https://worldmapblank.com/pages/free-maps",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-88",
+                  "title": "Political World Maps (website)",
+                  "url": "https://freeworldmaps.net/political.html",
+                  "resourceType": "website"
+                }
+              ]
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 5 Government Types Sheet",
+              "targetPartId": "cit-world-5b",
+              "mode": "table",
+              "rows": [
+                {
+                  "govType": "1. ",
+                  "characteristics": "",
+                  "countries": ""
+                },
+                {
+                  "govType": "2. ",
+                  "characteristics": "",
+                  "countries": ""
+                },
+                {
+                  "govType": "3. ",
+                  "characteristics": "",
+                  "countries": ""
+                },
+                {
+                  "govType": "4. ",
+                  "characteristics": "",
+                  "countries": ""
+                },
+                {
+                  "govType": "5. ",
+                  "characteristics": "",
+                  "countries": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-world-6",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "6",
+          "officialText": "Do the following:",
+          "responseType": "multi_part",
+          "sortOrder": 6,
+          "subRequirements": [
+            {
+              "id": "cit-world-6a",
+              "number": "(a)",
+              "officialText": "Explain how a government is represented abroad and how the United States government is accredited to international organizations.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-89",
+                  "title": "What Is the State Department? (video)",
+                  "url": "https://youtu.be/3kDp6mT1ioE",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-90",
+                  "title": "What Are Embassies, Consulates, and Missions? (video)",
+                  "url": "https://youtu.be/bOs5H39dlRA",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-6b",
+              "number": "(b)",
+              "officialText": "Describe the roles of the following in the conduct of foreign relations: ambassador, consul, Bureau of Global Public Affairs, United States and Foreign Commercial Service.",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-91",
+                  "title": "What Is Diplomacy and How Does It Work? (video)",
+                  "url": "https://youtu.be/LdKFN1g62PM",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-92",
+                  "title": "Ambassadors: An Overview of the Role and Responsibilities of Diplomatic Representatives (video)",
+                  "url": "https://youtu.be/XJAeLeBW6l8",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-93",
+                  "title": "Export With the US Commercial Service (video)",
+                  "url": "https://youtu.be/pRRsmcWtpt4",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-94",
+                  "title": "What Is a U.S. Consulate? (website)",
+                  "url": "https://diplomacy.state.gov/what-is-a-u-s-consulate/",
+                  "resourceType": "website"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "role",
+                  "label": "Diplomatic Role / Office",
+                  "type": "text",
+                  "placeholder": "Ambassador, Consul, etc."
+                },
+                {
+                  "key": "description",
+                  "label": "Role in Foreign Relations",
+                  "type": "text",
+                  "placeholder": "Responsibilities & purpose"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-6c",
+              "number": "(c)",
+              "officialText": "Explain the purpose of a passport and visa for international travel.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-95",
+                  "title": "Becoming a U.S. Citizen: An Overview of the Naturalization Process (video)",
+                  "url": "https://youtu.be/gDOXgWtCQxY",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-96",
+                  "title": "What Is the Process for Obtaining a Permanent Residency in the US? (video)",
+                  "url": "https://youtube.com/shorts/Pmu0NXzj-Fo",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-97",
+                  "title": "Research Your Destination (video)",
+                  "url": "https://youtu.be/YYRkAcJrDXI",
+                  "resourceType": "video"
+                }
+              ]
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 4 Foreign Relations Roles Sheet",
+              "targetPartId": "cit-world-6b",
+              "mode": "table",
+              "rows": [
+                {
+                  "role": "Ambassador",
+                  "description": ""
+                },
+                {
+                  "role": "Consul",
+                  "description": ""
+                },
+                {
+                  "role": "Bureau of Global Public Affairs",
+                  "description": ""
+                },
+                {
+                  "role": "United States and Foreign Commercial Service",
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-world-7",
+          "badgeId": "citizenship-in-the-world",
+          "version": "2026",
+          "number": "7",
+          "officialText": "Do TWO of the following (with your parent or guardian's permission) and share with your counselor what you have learned:",
+          "responseType": "multi_part",
+          "sortOrder": 7,
+          "subRequirements": [
+            {
+              "id": "cit-world-7a",
+              "number": "(a)",
+              "officialText": "Visit the website of the U.S. State Department. Learn more about an issue you find interesting that is discussed on this website.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-98",
+                  "title": "What Does the State Department Do? (video)",
+                  "url": "https://youtu.be/jJH1d0hG-RQ",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-99",
+                  "title": "USA.gov (website)",
+                  "url": "https://www.usa.gov/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-7b",
+              "number": "(b)",
+              "officialText": "Visit the website of an international news organization or foreign government, OR examine a foreign newspaper available at your local library, bookstore, or newsstand. Find a news story about a human right realized in the United States that is not recognized in another country.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-100",
+                  "title": "Human Rights (video)",
+                  "url": "https://youtu.be/ew993Wdc0zo",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-101",
+                  "title": "Reuters (website)",
+                  "url": "https://www.reuters.com/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-102",
+                  "title": "The New York Times World News (website)",
+                  "url": "https://www.nytimes.com/section/world",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-7c",
+              "number": "(c)",
+              "officialText": "Visit with a student or Scout from another country and discuss the typical values, holidays, ethnic foods, and traditions practiced or enjoyed there.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-103",
+                  "title": "Japanese Health & Culture | Japan Food (video)",
+                  "url": "https://youtu.be/NGp3lgraFT8",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-104",
+                  "title": "Important Australian Celebrations and Commemorations (video)",
+                  "url": "https://youtu.be/BJkrNuv1OWw",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-7d",
+              "number": "(d)",
+              "officialText": "Attend or participate in a World Organization of the Scouting Movement (WOSM) event such as the World Scout Jamboree, World Scout Moot, World Scout Congress, Jamboree Over The Air, or Jamboree Over The Internet. Attendance at a national or regional Jamboree sponsored by a WOSM-National Scout Organization is also allowed.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-105",
+                  "title": "A Recap on the 25th World Scout Jamboree (video)",
+                  "url": "https://youtu.be/reg45_nepRo",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-106",
+                  "title": "Attending a World Scout Jamboree—Once in a Lifetime or Lifechanging? (website)",
+                  "url": "https://www.scouting.org/international/international-adventure/world-scout-jamboree-stories-once-in-a-lifetime-or-lifechanging/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-107",
+                  "title": "What Is the World Jamboree (video)",
+                  "url": "https://vimeo.com/1157342063/39dc53d4ba?fl=ip&fe=ec",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-108",
+                  "title": "International Scouting Tools and Resources (website)",
+                  "url": "https://www.scouting.org/international/resources/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-109",
+                  "title": "World Scout Jamboree—Live Shows (website)",
+                  "url": "https://www.scout.org/jamboree-live",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-110",
+                  "title": "The Ultimate Scout Camp Packing List (website)",
+                  "url": "https://www.scout.org/news/ultimate-scout-packing-list",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-111",
+                  "title": "World Scout Jamboree Scholarship Information (website)",
+                  "url": "https://wsj2019.us/scholarships/",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-world-7e",
+              "number": "(e)",
+              "officialText": "Participate in or attend an international event in your area, such as an ethnic festival, concert, or play.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-112",
+                  "title": "Eventbrite (website)",
+                  "url": "https://www.eventbrite.com/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-113",
+                  "title": "Allevents (website)",
+                  "url": "https://allevents.in/",
+                  "resourceType": "website"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

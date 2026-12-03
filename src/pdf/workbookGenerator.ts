@@ -1,4 +1,3 @@
-import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   AttachmentMetadata,
@@ -65,6 +64,8 @@ export function buildWorkbookFilename(badgeName: string, profile: ScoutProfile):
 
 export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<void> {
   const { profile, enrollment, badge, version, responses } = input;
+
+  const { jsPDF } = await import('jspdf');
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();

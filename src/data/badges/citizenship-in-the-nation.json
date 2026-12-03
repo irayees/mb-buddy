@@ -1,0 +1,816 @@
+{
+  "id": "citizenship-in-the-nation",
+  "name": "Citizenship in the Nation",
+  "slug": "citizenship-in-the-nation",
+  "imageUrl": "emblem:citizenship-in-the-nation",
+  "description": "Explore the U.S. Constitution, Preamble, three branches of government, historic speeches, national landmarks, and civic engagement.",
+  "isEagleRequired": true,
+  "category": "Eagle Required",
+  "officialPageUrl": "https://www.scouting.org/merit-badges/citizenship-in-the-nation/",
+  "digitalResourceGuideUrl": "https://www.scouting.org/skills/merit-badges/digital-resource-guides/citizenship-nation/",
+  "pamphletPdfUrl": "https://filestore.scouting.org/filestore/Merit_Badge_ReqandRes/Pamphlets/Citizenship%20in%20the%20Nation.pdf",
+  "scoutShopUrl": "https://www.scoutshop.org/",
+  "activeVersion": "2026",
+  "versions": {
+    "2026": {
+      "versionId": "2026",
+      "effectiveDate": "2026-01-01",
+      "sourceUrl": "https://www.scouting.org/merit-badges/citizenship-in-the-nation/",
+      "sourceLabel": "Scouting.org Official Citizenship in the Nation Requirements",
+      "lastVerified": "2026-12-01",
+      "requirements": [
+        {
+          "id": "cit-nat-1",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "1",
+          "officialText": "What is the Constitution of the United States? What does the Constitution do? What principles does it reflect? Why is it important to have a Constitution?",
+          "responseType": "long_text",
+          "sortOrder": 1,
+          "resourceRefs": [
+            {
+              "resourceId": "res-1",
+              "title": "Creating the Constitution (video)",
+              "url": "https://vimeo.com/1157341979/58d0d206c3?fl=pl&fe=vl",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-2",
+              "title": "What Is Federalism? | Things Explained (video)",
+              "url": "https://youtu.be/vHm_b7QOc7U",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-3",
+              "title": "Walkthrough of the Constitution | Constitution 101 (video)",
+              "url": "https://youtu.be/XfS-bZ69p0E",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-4",
+              "title": "The Bill of Rights (video)",
+              "url": "https://youtu.be/R2h8CrX84Eo",
+              "resourceType": "video"
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-2",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "2",
+          "officialText": "List the six purposes for creating the United States Constitution set forth in the Preamble to the Constitution. How do these purposes affect your family and community?",
+          "responseType": "multi_part",
+          "sortOrder": 2,
+          "subRequirements": [
+            {
+              "id": "cit-nat-2-table",
+              "number": "2 (Preamble Sheet)",
+              "officialText": "List the six purposes set forth in the Preamble and how each affects your family and community:",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "purpose",
+                  "label": "Preamble Purpose (1–6)",
+                  "type": "text",
+                  "placeholder": "e.g., Form a more perfect Union"
+                },
+                {
+                  "key": "impact",
+                  "label": "How It Affects My Family & Community",
+                  "type": "text",
+                  "placeholder": "Explain real-world impact"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-2-notes",
+              "number": "2 (Summary)",
+              "officialText": "Overall reflection on how these six purposes affect your family and community:",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-5",
+              "title": "What Does the Preamble Actually Mean? (video)",
+              "url": "https://youtu.be/eLQ3ZEnchB4",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-6",
+              "title": "What Is Ratification? (video)",
+              "url": "https://youtu.be/nXh2lEk2XNs",
+              "resourceType": "video"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 6 Preamble Purposes Sheet",
+              "targetPartId": "cit-nat-2-table",
+              "mode": "table",
+              "rows": [
+                {
+                  "purpose": "1. Form a more perfect Union",
+                  "impact": ""
+                },
+                {
+                  "purpose": "2. Establish Justice",
+                  "impact": ""
+                },
+                {
+                  "purpose": "3. Insure domestic Tranquility",
+                  "impact": ""
+                },
+                {
+                  "purpose": "4. Provide for the common defence",
+                  "impact": ""
+                },
+                {
+                  "purpose": "5. Promote the general Welfare",
+                  "impact": ""
+                },
+                {
+                  "purpose": "6. Secure the Blessings of Liberty to ourselves and our Posterity",
+                  "impact": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-3",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "3",
+          "officialText": "List the three branches of the United States government. Explain:",
+          "responseType": "multi_part",
+          "sortOrder": 3,
+          "subRequirements": [
+            {
+              "id": "cit-nat-3a",
+              "number": "(a)",
+              "officialText": "The function of each branch of government",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-7",
+                  "title": "What Is the Legislative Branch of the U.S. Government? (video)",
+                  "url": "https://youtu.be/hltv8-nzcUc",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-8",
+                  "title": "US Senate (website)",
+                  "url": "https://www.senate.gov/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-9",
+                  "title": "US House of Representatives (website)",
+                  "url": "https://www.house.gov/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-10",
+                  "title": "What Is the Executive Branch of the U.S. Government? (video)",
+                  "url": "https://youtu.be/BWR2p9j9hWo",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-11",
+                  "title": "What Is Veto Power? (video)",
+                  "url": "https://youtu.be/n_3cBWrC5n8",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-12",
+                  "title": "What Is the Judicial Branch of the U.S. Government? (video)",
+                  "url": "https://youtu.be/9giPmCWnepU",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-13",
+                  "title": "Supreme Court of the United States (website)",
+                  "url": "https://www.supremecourt.gov/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-14",
+                  "title": "The US Court System Explained (video)",
+                  "url": "https://youtu.be/8Zpe046BxQw",
+                  "resourceType": "video"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "branch",
+                  "label": "Branch of Government",
+                  "type": "text",
+                  "placeholder": "Legislative / Executive / Judicial"
+                },
+                {
+                  "key": "function",
+                  "label": "Function & Constitutional Powers",
+                  "type": "text",
+                  "placeholder": "Describe role and powers"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-3b",
+              "number": "(b)",
+              "officialText": "Why it is important to divide powers among different branches",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-15",
+                  "title": "The Separation of Powers (video)",
+                  "url": "https://youtu.be/TAqAvKnheSk",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-3c",
+              "number": "(c)",
+              "officialText": "How each branch checks and balances the others",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-16",
+                  "title": "Checks and Balances/Separation of Powers Explained (video)",
+                  "url": "https://youtu.be/JaYA3cLPMc4",
+                  "resourceType": "video"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "branch",
+                  "label": "Branch",
+                  "type": "text",
+                  "placeholder": "Legislative / Executive / Judicial"
+                },
+                {
+                  "key": "checks",
+                  "label": "How It Checks & Balances the Others",
+                  "type": "text",
+                  "placeholder": "e.g., Veto, override, judicial review"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-3d",
+              "number": "(d)",
+              "officialText": "How citizens can be involved in each branch of government",
+              "responseType": "table",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-17",
+                  "title": "Political Participation and Elections (video)",
+                  "url": "https://youtu.be/R8yrjKj4cP0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-18",
+                  "title": "The Duties and Responsibilities of Citizens (video)",
+                  "url": "https://youtu.be/a2-QL59pVRo",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-19",
+                  "title": "YMCA Youth Conference on National Affairs (website)",
+                  "url": "https://ymcacona.org/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-20",
+                  "title": "NextGen America (website)",
+                  "url": "https://nextgenamerica.org/who-we-are/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-21",
+                  "title": "National Youth Rights Association (website)",
+                  "url": "https://www.youthrights.org/about/our-movement/",
+                  "resourceType": "website"
+                }
+              ],
+              "fields": [
+                {
+                  "key": "branch",
+                  "label": "Branch",
+                  "type": "text",
+                  "placeholder": "Legislative / Executive / Judicial"
+                },
+                {
+                  "key": "involvement",
+                  "label": "How Citizens Can Be Involved",
+                  "type": "text",
+                  "placeholder": "e.g., Voting, contacting reps, jury duty"
+                }
+              ]
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 3 Branches in (a) Function Sheet",
+              "targetPartId": "cit-nat-3a",
+              "mode": "table",
+              "rows": [
+                {
+                  "branch": "Legislative Branch (Congress)",
+                  "function": ""
+                },
+                {
+                  "branch": "Executive Branch (President & Cabinet)",
+                  "function": ""
+                },
+                {
+                  "branch": "Judicial Branch (Supreme Court & Federal Courts)",
+                  "function": ""
+                }
+              ]
+            },
+            {
+              "label": "Pre-fill 3 Branches in (c) Checks & Balances",
+              "targetPartId": "cit-nat-3c",
+              "mode": "table",
+              "rows": [
+                {
+                  "branch": "Legislative Branch",
+                  "checks": ""
+                },
+                {
+                  "branch": "Executive Branch",
+                  "checks": ""
+                },
+                {
+                  "branch": "Judicial Branch",
+                  "checks": ""
+                }
+              ]
+            },
+            {
+              "label": "Pre-fill 3 Branches in (d) Citizen Involvement",
+              "targetPartId": "cit-nat-3d",
+              "mode": "table",
+              "rows": [
+                {
+                  "branch": "Legislative Branch",
+                  "involvement": ""
+                },
+                {
+                  "branch": "Executive Branch",
+                  "involvement": ""
+                },
+                {
+                  "branch": "Judicial Branch",
+                  "involvement": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-4",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "4",
+          "officialText": "Discuss the importance of:",
+          "responseType": "multi_part",
+          "sortOrder": 4,
+          "subRequirements": [
+            {
+              "id": "cit-nat-4a",
+              "number": "(a)",
+              "officialText": "Declaration of Independence",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-22",
+                  "title": "The Declaration of Independence (video)",
+                  "url": "https://youtu.be/faa5YMquv_8",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-4b",
+              "number": "(b)",
+              "officialText": "Bill of Rights (the first 10 Amendments to the Constitution) and the 14th Amendment",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-23",
+                  "title": "A 3-Minute Guide to the Bill of Rights (video)",
+                  "url": "https://youtu.be/yYEfLm5dLMQ",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-24",
+                  "title": "The 14th Amendment (video)",
+                  "url": "https://youtu.be/ftoroDlR4Ss",
+                  "resourceType": "video"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-4c",
+              "number": "(c)",
+              "officialText": "E Pluribus Unum, the traditional United States motto",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-25",
+                  "title": "What Does E Pluribus Unum Actually Mean? (video)",
+                  "url": "https://youtu.be/ki23hxGovao",
+                  "resourceType": "video"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-5",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "5",
+          "officialText": "Watch the national evening news for five days in a row or read the main stories in a national media organization (e.g., a newspaper or news website) for five days in a row. Discuss the national issues that you learned about with your counselor. Choose one issue and explain how it affects you, your family, and community.",
+          "responseType": "multi_part",
+          "sortOrder": 5,
+          "subRequirements": [
+            {
+              "id": "cit-nat-5-log",
+              "number": "5 (5-Day News Sheet)",
+              "officialText": "Five-day national news tracking log:",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "day",
+                  "label": "Day & Date",
+                  "type": "text",
+                  "placeholder": "Day 1 - MM/DD"
+                },
+                {
+                  "key": "source",
+                  "label": "News Program / Outlet",
+                  "type": "text",
+                  "placeholder": "e.g., AP News / Evening News"
+                },
+                {
+                  "key": "issues",
+                  "label": "National Issues Covered",
+                  "type": "text",
+                  "placeholder": "Key national stories"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-5-impact",
+              "number": "5 (Chosen Issue Impact)",
+              "officialText": "Choose one issue and explain how it affects you, your family, and community:",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-26",
+              "title": "Tracking Planner (PDF)",
+              "url": "https://filestore.scouting.org/filestore/Merit_Badge_ReqandRes/Requirement%20Resources/Citizenship%20in%20the%20Nation/Media%20Tracking%20Planner.docx",
+              "resourceType": "pdf"
+            },
+            {
+              "resourceId": "res-27",
+              "title": "Factbot (website)",
+              "url": "https://www.snopes.com/factbot/",
+              "resourceType": "website"
+            },
+            {
+              "resourceId": "res-28",
+              "title": "FactCheck (website)",
+              "url": "https://www.factcheck.org/",
+              "resourceType": "website"
+            },
+            {
+              "resourceId": "res-29",
+              "title": "AP News (website)",
+              "url": "https://apnews.com/",
+              "resourceType": "website"
+            },
+            {
+              "resourceId": "res-30",
+              "title": "Politifact (website)",
+              "url": "https://www.politifact.com/",
+              "resourceType": "website"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 5-Day News Tracking Sheet",
+              "targetPartId": "cit-nat-5-log",
+              "mode": "table",
+              "rows": [
+                {
+                  "day": "Day 1",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 2",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 3",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 4",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 5",
+                  "source": "",
+                  "issues": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-6",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "6",
+          "officialText": "With your counselor's approval, choose a speech of national historical importance. Explain:",
+          "responseType": "multi_part",
+          "sortOrder": 6,
+          "subRequirements": [
+            {
+              "id": "cit-nat-6a",
+              "number": "(a)",
+              "officialText": "Who the author was",
+              "responseType": "short_text"
+            },
+            {
+              "id": "cit-nat-6b",
+              "number": "(b)",
+              "officialText": "What the historical context was",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-6c",
+              "number": "(c)",
+              "officialText": "What difficulties the nation faced that the author wished to discuss",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-6d",
+              "number": "(d)",
+              "officialText": "What the author said",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-6e",
+              "number": "(e)",
+              "officialText": "Why the speech is important to the nation's history",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-6f",
+              "number": "(f)",
+              "officialText": "Choose a sentence or two from the speech that has significant meaning to you, and tell your counselor why.",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-31",
+              "title": "I Have a Dream Speech by Martin Luther King Jr. (video)",
+              "url": "https://youtu.be/vP4iY1TtS3s",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-32",
+              "title": "President Franklin D. Roosevelt Declares War on Japan Speech (video)",
+              "url": "https://youtu.be/lK8gYGg0dkE",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-33",
+              "title": "\"Tear Down This Wall\" Reagan Speech June 12 1987 (video)",
+              "url": "https://youtu.be/uSHGXVBA17A",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-34",
+              "title": "Explore the World's Knowledge, Cultures, and Ideas (video)",
+              "url": "https://www.jstor.org/",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-35",
+              "title": "American Rhetoric (website)",
+              "url": "https://www.americanrhetoric.com/",
+              "resourceType": "website"
+            },
+            {
+              "resourceId": "res-36",
+              "title": "Top 100 Speeches (website)",
+              "url": "https://www.americanrhetoric.com/top100speechesall.html",
+              "resourceType": "website"
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-7",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "7",
+          "officialText": "Do TWO of the following:",
+          "responseType": "multi_part",
+          "sortOrder": 7,
+          "subRequirements": [
+            {
+              "id": "cit-nat-7a",
+              "number": "(a)",
+              "officialText": "Visit a place that is listed as a National Historic Landmark or that is on the National Register of Historic Places. Tell your counselor what you learned about the landmark or site and what you found interesting about it.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-37",
+                  "title": "America's National Parks National Passport Program (website)",
+                  "url": "https://americasnationalparks.org/passport-to-your-national-parks/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-38",
+                  "title": "National Park Service (website)",
+                  "url": "https://www.nps.gov/index.htm",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-39",
+                  "title": "National Archives (website)",
+                  "url": "https://www.archives.gov/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-40",
+                  "title": "Does Historical Preservation Even Matter? (video)",
+                  "url": "https://youtu.be/POC5G1gWBC0",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-41",
+                  "title": "Museum of the American Revolution - Virtual Museum Tour (website)",
+                  "url": "https://www.amrevmuseum.org/virtual-museum-tour?utm_source=chatgpt.com",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-7b",
+              "number": "(b)",
+              "officialText": "Tour your state capitol building or the U.S. Capitol. Tell your counselor what you learned about the capitol, its function, and the history.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-42",
+                  "title": "Capital Curiosities: Exploring Why State Capitals Aren't Always the Biggest Cities (video)",
+                  "url": "https://youtu.be/iqz0RoNoRhE",
+                  "resourceType": "video"
+                },
+                {
+                  "resourceId": "res-43",
+                  "title": "Live, Virtual US Capital Tour (website)",
+                  "url": "https://www.visitthecapitol.gov/live-virtual-capitol-tour",
+                  "resourceType": "website"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-7c",
+              "number": "(c)",
+              "officialText": "Tour a federal facility. Explain to your counselor what you saw and what you learned about its function in the local community and how it serves this nation.",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-7d",
+              "number": "(d)",
+              "officialText": "Choose a United States national monument that interests you. Using books, brochures, the internet (with your parent or guardian's permission), and other resources, find out more about the monument. Tell your counselor what you learned, and explain why the monument is important to this country's citizens.",
+              "responseType": "long_text",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-44",
+                  "title": "US Senate (website)",
+                  "url": "https://www.senate.gov/senators/senators-contact.htm",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-45",
+                  "title": "GovTrack (website)",
+                  "url": "https://www.govtrack.us/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-46",
+                  "title": "USA.gov (website)",
+                  "url": "https://www.usa.gov/elected-officials",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-47",
+                  "title": "Common Cause (website)",
+                  "url": "https://www.commoncause.org/find-your-representative/",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-48",
+                  "title": "US House of Representatives (website)",
+                  "url": "https://www.house.gov/representatives/find-your-representative",
+                  "resourceType": "website"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cit-nat-8",
+          "badgeId": "citizenship-in-the-nation",
+          "version": "2026",
+          "number": "8",
+          "officialText": "Name your representatives in the United States Congress. Write to your representative in Congress explaining your views on a national issue. Show your correspondence, along with any response you receive, to your counselor.",
+          "responseType": "multi_part",
+          "sortOrder": 8,
+          "subRequirements": [
+            {
+              "id": "cit-nat-8-reps",
+              "number": "8 (Congressional Representatives)",
+              "officialText": "Your U.S. Senators and U.S. Representative:",
+              "responseType": "table",
+              "fields": [
+                {
+                  "key": "office",
+                  "label": "Office",
+                  "type": "text",
+                  "placeholder": "U.S. Senator / U.S. Representative"
+                },
+                {
+                  "key": "name",
+                  "label": "Name & District/State",
+                  "type": "text",
+                  "placeholder": "Full name"
+                },
+                {
+                  "key": "dateSent",
+                  "label": "Date Letter Sent",
+                  "type": "date"
+                }
+              ]
+            },
+            {
+              "id": "cit-nat-8-letter",
+              "number": "8 (Letter & Response)",
+              "officialText": "Your letter explaining your views on a national issue and any response received:",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-8-files",
+              "number": "8 (Correspondence Attachments)",
+              "officialText": "Upload copies/screenshots of your correspondence and response:",
+              "responseType": "multi_photo"
+            }
+          ],
+          "sheetPresets": [
+            {
+              "label": "Pre-fill 3 Congressional Offices",
+              "targetPartId": "cit-nat-8-reps",
+              "mode": "table",
+              "rows": [
+                {
+                  "office": "U.S. Senator 1",
+                  "name": "",
+                  "dateSent": ""
+                },
+                {
+                  "office": "U.S. Senator 2",
+                  "name": "",
+                  "dateSent": ""
+                },
+                {
+                  "office": "U.S. House Representative",
+                  "name": "",
+                  "dateSent": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

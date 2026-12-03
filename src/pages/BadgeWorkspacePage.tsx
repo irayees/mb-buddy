@@ -47,6 +47,7 @@ import {
 import { BadgeArtwork } from '../components/BadgeArtwork';
 import { RequirementRenderer } from '../components/responses/RequirementRenderer';
 import { generateWorkbookPdf } from '../pdf/workbookGenerator';
+import { parseResourceLink } from '../utils/urlDisplay';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type ReqFilter = 'all' | 'remaining' | 'completed';
