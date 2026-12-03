@@ -31,19 +31,6 @@ export interface ResourceReference {
   url?: string;
 }
 
-export interface SheetPreset {
-  label: string;
-  targetPartId?: string;
-  mode: 'table' | 'budget';
-  rows?: Record<string, string | number>[];
-  budgetRows?: {
-    category: string;
-    description: string;
-    plannedAmount: number;
-    actualAmount: number;
-  }[];
-}
-
 export interface SubRequirementDefinition {
   id: string;
   number: string;
@@ -51,8 +38,11 @@ export interface SubRequirementDefinition {
   officialText: string;
   responseType: Exclude<ResponseType, 'multi_part'>;
   fields?: FieldDefinition[];
+  defaultRows?: Record<string, string | number>[];
   resourceRefs?: ResourceReference[];
   helperPrompt?: string;
+  selectionCount?: number;
+  childOptionIds?: string[];
 }
 
 export interface RequirementDefinition {
@@ -65,9 +55,10 @@ export interface RequirementDefinition {
   responseType: ResponseType;
   subRequirements?: SubRequirementDefinition[];
   fields?: FieldDefinition[];
+  defaultRows?: Record<string, string | number>[];
   resourceRefs?: ResourceReference[];
-  sheetPresets?: SheetPreset[];
   helperPrompt?: string;
+  selectionCount?: number;
   sortOrder: number;
 }
 
@@ -152,6 +143,7 @@ export interface StructuredResponseValue {
   tableRows?: TableRowEntry[];
   attachments?: AttachmentMetadata[];
   parts?: Record<string, StructuredResponseValue>;
+  selectedOptionIds?: string[];
 }
 
 export interface RequirementResponseDoc {

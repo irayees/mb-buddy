@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -14,13 +14,13 @@ import {
   UserX,
   Play,
   Calendar,
-  Table2,
   Video,
   Globe,
   FileText,
-} from "lucide-react";
-import { BADGE_CATALOG } from "../data/badges";
-import { useAuth } from "../hooks/useAuth";
+  AlertTriangle,
+} from 'lucide-react';
+import { BADGE_CATALOG } from '../data/badges';
+import { useAuth } from '../hooks/useAuth';
 import {
   deleteEnrollment,
   getEnrollment,
@@ -28,38 +28,38 @@ import {
   resetEnrollmentProgress,
   updateEnrollmentCounselor,
   updateEnrollmentTargetDate,
-} from "../services/enrollmentService";
+} from '../services/enrollmentService';
 import {
   saveRequirementResponse,
   subscribeToEnrollmentResponses,
-} from "../services/responseService";
+} from '../services/responseService';
 import {
   BadgeEnrollment,
   RequirementDefinition,
   RequirementResponseDoc,
   ResourceReference,
-  SheetPreset,
   StructuredResponseValue,
-} from "../types/badge";
-import { ScoutProfile } from "../types/user";
+} from '../types/badge';
+import { ScoutProfile } from '../types/user';
 import {
   calculateEnrollmentProgress,
   formatFirestoreTimestamp,
   getRequirementState,
-} from "../utils/progress";
-import { BadgeArtwork } from "../components/BadgeArtwork";
-import { RequirementRenderer } from "../components/responses/RequirementRenderer";
-import { generateWorkbookPdf } from "../pdf/workbookGenerator";
-import { parseResourceLink } from "../utils/urlDisplay";
+} from '../utils/progress';
+import { getRequirementCompletionInfo } from '../utils/requirementLogic';
+import { BadgeArtwork } from '../components/BadgeArtwork';
+import { RequirementRenderer } from '../components/responses/RequirementRenderer';
+import { generateWorkbookPdf } from '../pdf/workbookGenerator';
+import { parseResourceLink } from '../utils/urlDisplay';
 
-type SaveStatus = "idle" | "saving" | "saved" | "error";
-type ReqFilter = "all" | "remaining" | "completed";
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+type ReqFilter = 'all' | 'remaining' | 'completed';
 
 function ResourceBadgeLink({ item }: { item: ResourceReference }) {
   if (!item.url) return null;
   const parsed = parseResourceLink(item.title, item.url, item.resourceType);
   const Icon =
-    parsed.kind === "video" ? Video : parsed.kind === "pdf" ? FileText : Globe;
+    parsed.kind === 'video' ? Video : parsed.kind === 'pdf' ? FileText : Globe;
 
   return (
     <a
@@ -77,58 +77,6 @@ function ResourceBadgeLink({ item }: { item: ResourceReference }) {
   );
 }
 
-function downloadRequirementCsv(
-  badgeName: string,
-  req: RequirementDefinition,
-  draftValue: StructuredResponseValue
-) {
-  const lines: string[] = [];
-  const escapeCsv = (val: unknown) => `"${String(val ?? "").replace(/"/g, "\"\"")}"`;
-
-  if (req.responseType === "table" && draftValue.tableRows?.length) {
-    const cols = req.fields ?? [];
-    lines.push(cols.map((c) => escapeCsv(c.label)).join(","));
-    for (const row of draftValue.tableRows) {
-      lines.push(cols.map((c) => escapeCsv(row.values[c.key] ?? "")).join(","));
-    }
-  } else if (req.responseType === "multi_part" && req.subRequirements) {
-    for (const subReq of req.subRequirements) {
-      const partVal = draftValue.parts?.[subReq.id];
-      if (!partVal) continue;
-      if (subReq.responseType === "table" && partVal.tableRows?.length) {
-        lines.push(escapeCsv(`Requirement ${req.number}${subReq.number}`));
-        const cols = subReq.fields ?? [];
-        lines.push(cols.map((c) => escapeCsv(c.label)).join(","));
-        for (const row of partVal.tableRows) {
-          lines.push(cols.map((c) => escapeCsv(row.values[c.key] ?? "")).join(","));
-        }
-        lines.push("");
-      } else if (subReq.responseType === "budget" && partVal.budgetEntries?.length) {
-        lines.push(escapeCsv(`Requirement ${req.number}${subReq.number} - 13-Week Budget`));
-        lines.push(["Date", "Category", "Description", "Planned ($)", "Actual ($)"].map(escapeCsv).join(","));
-        for (const b of partVal.budgetEntries) {
-          lines.push(
-            [b.date, b.category, b.description ?? "", b.plannedAmount, b.actualAmount].map(escapeCsv).join(",")
-          );
-        }
-        lines.push("");
-      }
-    }
-  }
-
-  if (lines.length === 0) {
-    lines.push("No sheet rows entered yet");
-  }
-
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${badgeName.toLowerCase().replace(/\s+/g, "-")}-req-${req.number}-sheet.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const { enrollmentId } = useParams<{ enrollmentId: string }>();
   const { user } = useAuth();
@@ -140,22 +88,23 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [error, setError] = useState<string | null>(null);
 
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [reqFilter, setReqFilter] = useState<ReqFilter>("all");
+  const [reqFilter, setReqFilter] = useState<ReqFilter>('all');
 
   const [draftValue, setDraftValue] = useState<StructuredResponseValue>({});
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const debounceRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const latestDraftRef = useRef<{ reqId: string; val: StructuredResponseValue } | null>(null);
 
   const [editingCounselor, setEditingCounselor] = useState(false);
-  const [cName, setCName] = useState("");
-  const [cEmail, setCEmail] = useState("");
-  const [cPhone, setCPhone] = useState("");
+  const [cName, setCName] = useState('');
+  const [cEmail, setCEmail] = useState('');
+  const [cPhone, setCPhone] = useState('');
 
   const [confirmAction, setConfirmAction] = useState<
-    "remove_counselor" | "reset_progress" | "delete_badge" | null
+    'remove_counselor' | 'reset_progress' | 'delete_badge' | null
   >(null);
+  const [pendingNextTarget, setPendingNextTarget] = useState<number | null | undefined>(undefined);
   const [actionBusy, setActionBusy] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
@@ -169,16 +118,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         const enr = await getEnrollment(user.uid, enrollmentId);
         if (!active) return;
         if (!enr) {
-          setError("Merit badge workbook not found.");
+          setError('Merit badge workbook not found.');
           setLoading(false);
           return;
         }
         setEnrollment(enr);
-        setCName(enr.counselor?.name ?? "");
-        setCEmail(enr.counselor?.email ?? "");
-        setCPhone(enr.counselor?.phone ?? "");
+        setCName(enr.counselor?.name ?? '');
+        setCEmail(enr.counselor?.email ?? '');
+        setCPhone(enr.counselor?.phone ?? '');
       } catch {
-        if (active) setError("Could not load merit badge.");
+        if (active) setError('Could not load merit badge.');
       } finally {
         if (active) setLoading(false);
       }
@@ -188,7 +137,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       user.uid,
       enrollmentId,
       (nextMap) => setResponses(nextMap),
-      () => setError("Unable to sync saved responses.")
+      () => setError('Unable to sync saved responses.')
     );
 
     return () => {
@@ -207,7 +156,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   );
 
   const nextIncompleteIdx = useMemo(
-    () => requirements.findIndex((req) => getRequirementState(req, responses[req.id]) !== "completed"),
+    () => requirements.findIndex((req) => getRequirementState(req, responses[req.id]) !== 'completed'),
     [requirements, responses]
   );
 
@@ -218,7 +167,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     if (!activeRequirement) return;
     dirtyRef.current = false;
     latestDraftRef.current = null;
-    setSaveStatus("idle");
+    setSaveStatus('idle');
     setDraftValue(responses[activeRequirement.id]?.responseData ?? {});
   }, [activeIndex, activeRequirement?.id]);
 
@@ -242,7 +191,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-    setSaveStatus("saving");
+    setSaveStatus('saving');
     try {
       await saveRequirementResponse({
         uid: user.uid,
@@ -252,16 +201,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       });
       dirtyRef.current = false;
       latestDraftRef.current = null;
-      setSaveStatus("saved");
+      setSaveStatus('saved');
     } catch {
-      setSaveStatus("error");
+      setSaveStatus('error');
     }
   };
 
   const handleDraftChange = (nextVal: StructuredResponseValue) => {
     setDraftValue(nextVal);
     dirtyRef.current = true;
-    setSaveStatus("saving");
+    setSaveStatus('saving');
 
     if (!activeRequirement) return;
     const reqId = activeRequirement.id;
@@ -271,39 +220,20 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     debounceRef.current = window.setTimeout(() => flushSave(reqId, nextVal), 700);
   };
 
-  const applySheetPreset = (preset: SheetPreset) => {
-    if (!activeRequirement) return;
-    const newRows = (preset.rows ?? []).map((vals, i) => ({
-      id: `preset-${Date.now()}-${i}`,
-      values: { ...vals },
-    }));
-
-    if (preset.targetPartId) {
-      const prevParts = draftValue.parts ?? {};
-      const existingPart = prevParts[preset.targetPartId] ?? {};
-      handleDraftChange({
-        ...draftValue,
-        parts: {
-          ...prevParts,
-          [preset.targetPartId]: {
-            ...existingPart,
-            tableRows: [...(existingPart.tableRows ?? []), ...newRows],
-          },
-        },
-      });
-    } else {
-      handleDraftChange({
-        ...draftValue,
-        tableRows: [...(draftValue.tableRows ?? []), ...newRows],
-      });
-    }
-  };
-
   const navigateRequirement = async (nextIdx: number | null) => {
     if (activeRequirement && dirtyRef.current) {
       await flushSave(activeRequirement.id, draftValue);
     }
+    setPendingNextTarget(undefined);
     setActiveIndex(nextIdx);
+  };
+
+  const handleNextClick = async (targetIdx: number | null, isCurrentComplete: boolean) => {
+    if (!isCurrentComplete) {
+      setPendingNextTarget(targetIdx);
+      return;
+    }
+    await navigateRequirement(targetIdx);
   };
 
   const handleSaveCounselor = async (e: React.FormEvent) => {
@@ -324,12 +254,12 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     if (!user || !enrollmentId || !enrollment) return;
     setActionBusy(true);
     try {
-      const cleared = { hasCounselor: false, name: "" };
+      const cleared = { hasCounselor: false, name: '' };
       await updateEnrollmentCounselor(user.uid, enrollmentId, cleared);
       setEnrollment({ ...enrollment, counselor: cleared });
-      setCName("");
-      setCEmail("");
-      setCPhone("");
+      setCName('');
+      setCEmail('');
+      setCPhone('');
       setEditingCounselor(false);
       setConfirmAction(null);
     } finally {
@@ -355,7 +285,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     setActionBusy(true);
     try {
       await deleteEnrollment(user.uid, enrollmentId);
-      navigate("/", { replace: true });
+      navigate('/', { replace: true });
     } finally {
       setActionBusy(false);
     }
@@ -392,7 +322,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   if (error || !enrollment || !badge || !version) {
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center space-y-3">
-        <p className="text-sm font-medium text-rose-700">{error ?? "Badge not found."}</p>
+        <p className="text-sm font-medium text-rose-700">{error ?? 'Badge not found.'}</p>
         <Link to="/" className="inline-block text-sm font-semibold text-emerald-700">
           Return Home
         </Link>
@@ -401,18 +331,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   }
 
   if (activeRequirement && activeIndex !== null) {
-    const hasSheet =
-      activeRequirement.responseType === "table" ||
-      activeRequirement.responseType === "budget" ||
-      Boolean(
-        activeRequirement.subRequirements?.some(
-          (s) => s.responseType === "table" || s.responseType === "budget"
-        )
-      );
-
-    const subReqResources = (activeRequirement.subRequirements ?? []).filter(
-      (s) => s.resourceRefs && s.resourceRefs.length > 0
-    );
+    const completionInfo = getRequirementCompletionInfo(activeRequirement, draftValue);
+    const isCurrentComplete = completionInfo.state === 'completed';
 
     return (
       <div className="space-y-5">
@@ -425,22 +345,33 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <ArrowLeft className="h-4 w-4" /> All Requirements
           </button>
 
-          <div className="text-xs font-medium">
-            {saveStatus === "saving" && <span className="text-slate-500">Saving...</span>}
-            {saveStatus === "saved" && <span className="text-emerald-700">Saved ✓</span>}
-            {saveStatus === "error" && (
+          <div className="flex items-center gap-3 text-xs font-medium">
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                isCurrentComplete
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {isCurrentComplete
+                ? 'Complete'
+                : `${completionInfo.completedCount} of ${completionInfo.requiredCount} completed`}
+            </span>
+            {saveStatus === 'saving' && <span className="text-slate-500">Saving...</span>}
+            {saveStatus === 'saved' && <span className="text-emerald-700">Saved ✓</span>}
+            {saveStatus === 'error' && (
               <button
                 type="button"
                 onClick={() => flushSave(activeRequirement.id, draftValue)}
                 className="text-rose-600 underline"
               >
-                Could not save — Retry
+                Retry save
               </button>
             )}
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3.5">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span className="font-semibold text-emerald-800">{badge.name}</span>
             <span>
@@ -452,13 +383,13 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <h1 className="text-lg font-bold text-slate-900">
               Requirement {activeRequirement.number}
             </h1>
-            <p className="mt-2 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+            <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
               {activeRequirement.officialText}
             </p>
           </div>
 
           {activeRequirement.resourceRefs && activeRequirement.resourceRefs.length > 0 && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Requirement {activeRequirement.number} Resources
               </div>
@@ -466,55 +397,6 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                 {activeRequirement.resourceRefs.map((item) => (
                   <ResourceBadgeLink key={item.resourceId} item={item} />
                 ))}
-              </div>
-            </div>
-          )}
-
-          {subReqResources.length > 0 && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Resources for Requirement {activeRequirement.number} Parts
-              </div>
-              {subReqResources.map((s) => (
-                <div key={s.id} className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-700">
-                    Requirement {activeRequirement.number}
-                    {s.number}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {s.resourceRefs!.map((item) => (
-                      <ResourceBadgeLink key={item.resourceId} item={item} />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {hasSheet && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-950">
-                <Table2 className="h-4 w-4 text-emerald-700 shrink-0" />
-                <span>Worksheet / Spreadsheet Tools</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {(activeRequirement.sheetPresets ?? []).map((preset, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => applySheetPreset(preset)}
-                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                  >
-                    + {preset.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => downloadRequirementCsv(badge.name, activeRequirement, draftValue)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-                >
-                  <Download className="h-3.5 w-3.5" /> Export Sheet (.csv)
-                </button>
               </div>
             </div>
           )}
@@ -541,21 +423,67 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           {activeIndex < requirements.length - 1 ? (
             <button
               type="button"
-              onClick={() => navigateRequirement(activeIndex + 1)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
+              onClick={() => handleNextClick(activeIndex + 1, isCurrentComplete)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-3 text-sm font-semibold transition ${
+                isCurrentComplete
+                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'
+              }`}
             >
               Next <ChevronRight className="h-4 w-4" />
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => navigateRequirement(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
+              onClick={() => handleNextClick(null, isCurrentComplete)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-3 text-sm font-semibold transition ${
+                isCurrentComplete
+                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-slate-200 text-slate-600 border border-slate-300 hover:bg-slate-300'
+              }`}
             >
               Review Overview
             </button>
           )}
         </div>
+
+        {pendingNextTarget !== undefined && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-xl space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="rounded-full bg-amber-100 p-2 text-amber-700 shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-slate-900">Incomplete Requirement</h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    You still have required parts to complete. Are you sure you want to continue?
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingNextTarget(undefined)}
+                  className="rounded-xl bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800"
+                >
+                  Go Back and Finish
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateRequirement(pendingNextTarget)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Continue Anyway
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -566,8 +494,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const visibleRequirements = requirements
     .map((req, idx) => ({ req, idx, state: getRequirementState(req, responses[req.id]) }))
     .filter(({ state }) => {
-      if (reqFilter === "remaining") return state !== "completed";
-      if (reqFilter === "completed") return state === "completed";
+      if (reqFilter === 'remaining') return state !== 'completed';
+      if (reqFilter === 'completed') return state === 'completed';
       return true;
     });
 
@@ -613,9 +541,9 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Version {enrollment.requirementVersion} • {progress.completed} of {progress.total}{" "}
-              items filled ({progress.percentage}%)
-              {lastUpdatedStr ? ` • Updated ${lastUpdatedStr}` : ""}
+              Version {enrollment.requirementVersion} • {progress.completed} of {progress.total}{' '}
+              requirements complete ({progress.percentage}%)
+              {lastUpdatedStr ? ` • Updated ${lastUpdatedStr}` : ''}
             </p>
             <div className="mt-2.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
@@ -629,13 +557,13 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
           <div className="text-slate-700">
             <span className="font-semibold">Counselor: </span>
-            {hasAssignedCounselor ? enrollment.counselor.name : "Not assigned yet"}
+            {hasAssignedCounselor ? enrollment.counselor.name : 'Not assigned yet'}
           </div>
           <div className="flex items-center gap-3">
             {hasAssignedCounselor && (
               <button
                 type="button"
-                onClick={() => setConfirmAction("remove_counselor")}
+                onClick={() => setConfirmAction('remove_counselor')}
                 className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline"
               >
                 <UserX className="h-3.5 w-3.5" /> Remove
@@ -646,7 +574,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
               onClick={() => setEditingCounselor((v) => !v)}
               className="font-semibold text-emerald-700 hover:underline"
             >
-              {editingCounselor ? "Close" : hasAssignedCounselor ? "Edit" : "Add Counselor"}
+              {editingCounselor ? 'Close' : hasAssignedCounselor ? 'Edit' : 'Add Counselor'}
             </button>
           </div>
         </div>
@@ -691,7 +619,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <span className="font-semibold">Goal Date:</span>
             <input
               type="date"
-              value={enrollment.targetCompletionDate ?? ""}
+              value={enrollment.targetCompletionDate ?? ''}
               onChange={(e) => handleTargetDateChange(e.target.value)}
               className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
             />
@@ -715,11 +643,11 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             disabled={generatingPdf}
             onClick={handleGeneratePdf}
             className={`inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 ${
-              nextIncompleteIdx === -1 ? "sm:col-span-2" : ""
+              nextIncompleteIdx === -1 ? 'sm:col-span-2' : ''
             }`}
           >
             <Download className="h-4 w-4" />
-            {generatingPdf ? "Generating workbook..." : "Generate Workbook (PDF)"}
+            {generatingPdf ? 'Generating workbook...' : 'Generate Workbook (PDF)'}
           </button>
         </div>
       </div>
@@ -727,17 +655,17 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       <div className="flex gap-1.5">
         {(
           [
-            { id: "all", label: `All (${requirements.length})` },
+            { id: 'all', label: `All (${requirements.length})` },
             {
-              id: "remaining",
+              id: 'remaining',
               label: `Remaining (${
-                requirements.filter((r) => getRequirementState(r, responses[r.id]) !== "completed").length
+                requirements.filter((r) => getRequirementState(r, responses[r.id]) !== 'completed').length
               })`,
             },
             {
-              id: "completed",
-              label: `Filled (${
-                requirements.filter((r) => getRequirementState(r, responses[r.id]) === "completed").length
+              id: 'completed',
+              label: `Completed (${
+                requirements.filter((r) => getRequirementState(r, responses[r.id]) === 'completed').length
               })`,
             },
           ] as { id: ReqFilter; label: string }[]
@@ -748,8 +676,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             onClick={() => setReqFilter(tab.id)}
             className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
               reqFilter === tab.id
-                ? "bg-emerald-700 text-white"
-                : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                ? 'bg-emerald-700 text-white'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
             }`}
           >
             {tab.label}
@@ -766,9 +694,9 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             className="w-full text-left rounded-2xl border border-slate-200 bg-white p-4 hover:border-emerald-500 transition flex items-start gap-3.5"
           >
             <div className="mt-0.5 shrink-0">
-              {state === "completed" ? (
+              {state === 'completed' ? (
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              ) : state === "in_progress" ? (
+              ) : state === 'in_progress' ? (
                 <CircleDot className="h-5 w-5 text-amber-500" />
               ) : (
                 <Circle className="h-5 w-5 text-slate-300" />
@@ -780,11 +708,11 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                   Requirement {req.number}
                 </span>
                 <span className="text-[11px] font-medium text-slate-500 shrink-0">
-                  {state === "completed"
-                    ? "Response complete"
-                    : state === "in_progress"
-                    ? "In progress"
-                    : "Not started"}
+                  {state === 'completed'
+                    ? 'Complete'
+                    : state === 'in_progress'
+                    ? 'In progress'
+                    : 'Not started'}
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-700 leading-relaxed">{req.officialText}</p>
@@ -799,7 +727,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           {hasAssignedCounselor && (
             <button
               type="button"
-              onClick={() => setConfirmAction("remove_counselor")}
+              onClick={() => setConfirmAction('remove_counselor')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <UserX className="h-3.5 w-3.5" /> Remove Counselor
@@ -807,14 +735,14 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           )}
           <button
             type="button"
-            onClick={() => setConfirmAction("reset_progress")}
+            onClick={() => setConfirmAction('reset_progress')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Reset Progress
           </button>
           <button
             type="button"
-            onClick={() => setConfirmAction("delete_badge")}
+            onClick={() => setConfirmAction('delete_badge')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
           >
             <Trash2 className="h-3.5 w-3.5" /> Delete Merit Badge
@@ -830,16 +758,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         >
           <div className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-base font-bold text-slate-900">
-              {confirmAction === "remove_counselor" && "Remove Merit Badge Counselor?"}
-              {confirmAction === "reset_progress" && `Reset All Progress for ${badge.name}?`}
-              {confirmAction === "delete_badge" && `Delete ${badge.name} Workbook?`}
+              {confirmAction === 'remove_counselor' && 'Remove Merit Badge Counselor?'}
+              {confirmAction === 'reset_progress' && `Reset All Progress for ${badge.name}?`}
+              {confirmAction === 'delete_badge' && `Delete ${badge.name} Workbook?`}
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {confirmAction === "remove_counselor" &&
-                "This clears the counselor contact information from this workbook without deleting your saved requirement responses."}
-              {confirmAction === "reset_progress" &&
-                `This permanently clears all saved responses, sheets, and attachments for ${badge.name}.`}
-              {confirmAction === "delete_badge" &&
+              {confirmAction === 'remove_counselor' &&
+                'This clears the counselor contact information from this workbook without deleting your saved requirement responses.'}
+              {confirmAction === 'reset_progress' &&
+                `This permanently clears all saved responses, tables, and attachments for ${badge.name}.`}
+              {confirmAction === 'delete_badge' &&
                 `This permanently deletes your ${badge.name} workbook and all saved responses.`}
             </p>
             <div className="flex items-center justify-end gap-2.5 pt-2">
@@ -855,17 +783,17 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                 type="button"
                 disabled={actionBusy}
                 onClick={() => {
-                  if (confirmAction === "remove_counselor") handleConfirmRemoveCounselor();
-                  if (confirmAction === "reset_progress") handleConfirmResetProgress();
-                  if (confirmAction === "delete_badge") handleConfirmDeleteBadge();
+                  if (confirmAction === 'remove_counselor') handleConfirmRemoveCounselor();
+                  if (confirmAction === 'reset_progress') handleConfirmResetProgress();
+                  if (confirmAction === 'delete_badge') handleConfirmDeleteBadge();
                 }}
                 className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-white ${
-                  confirmAction === "reset_progress"
-                    ? "bg-amber-600 hover:bg-amber-700"
-                    : "bg-rose-600 hover:bg-rose-700"
+                  confirmAction === 'reset_progress'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
-                {actionBusy ? "Working..." : "Confirm"}
+                {actionBusy ? 'Working...' : 'Confirm'}
               </button>
             </div>
           </div>

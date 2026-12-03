@@ -87,6 +87,26 @@
                   "type": "text",
                   "placeholder": "Compare with U.S."
                 }
+              ],
+              "defaultRows": [
+                {
+                  "country": "United States",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": "Baseline"
+                },
+                {
+                  "country": "Country 2",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": ""
+                },
+                {
+                  "country": "Country 3",
+                  "rights": "",
+                  "duties": "",
+                  "comparison": ""
+                }
               ]
             }
           ],
@@ -114,33 +134,6 @@
               "title": "Fundamental Duties as a Citizen of India (video)",
               "url": "https://youtu.be/fxnVVftKrhI",
               "resourceType": "video"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 3-Country Comparison Sheet",
-              "targetPartId": "cit-world-2-compare",
-              "mode": "table",
-              "rows": [
-                {
-                  "country": "United States",
-                  "rights": "",
-                  "duties": "",
-                  "comparison": "Baseline"
-                },
-                {
-                  "country": "Country 2",
-                  "rights": "",
-                  "duties": "",
-                  "comparison": ""
-                },
-                {
-                  "country": "Country 3",
-                  "rights": "",
-                  "duties": "",
-                  "comparison": ""
-                }
-              ]
             }
           ]
         },
@@ -272,7 +265,19 @@
               "id": "cit-world-4c",
               "number": "(c)",
               "officialText": "Select TWO of the following organizations and describe their role in the world.",
-              "responseType": "long_text"
+              "responseType": "long_text",
+              "selectionCount": 2,
+              "childOptionIds": [
+                "cit-world-4c-1",
+                "cit-world-4c-2",
+                "cit-world-4c-3",
+                "cit-world-4c-4",
+                "cit-world-4c-5",
+                "cit-world-4c-6",
+                "cit-world-4c-7",
+                "cit-world-4c-8",
+                "cit-world-4c-9"
+              ]
             },
             {
               "id": "cit-world-4c-1",
@@ -454,7 +459,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "selectionCount": 2
         },
         {
           "id": "cit-world-5",
@@ -511,35 +517,8 @@
                   "type": "text",
                   "placeholder": "Countries shown on map"
                 }
-              ]
-            },
-            {
-              "id": "cit-world-5c",
-              "number": "(c)",
-              "officialText": "Show on a world map countries that use each of these five different forms of government.",
-              "responseType": "multi_photo",
-              "resourceRefs": [
-                {
-                  "resourceId": "res-87",
-                  "title": "World Maps (website)",
-                  "url": "https://worldmapblank.com/pages/free-maps",
-                  "resourceType": "website"
-                },
-                {
-                  "resourceId": "res-88",
-                  "title": "Political World Maps (website)",
-                  "url": "https://freeworldmaps.net/political.html",
-                  "resourceType": "website"
-                }
-              ]
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 5 Government Types Sheet",
-              "targetPartId": "cit-world-5b",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "govType": "1. ",
                   "characteristics": "",
@@ -564,6 +543,26 @@
                   "govType": "5. ",
                   "characteristics": "",
                   "countries": ""
+                }
+              ]
+            },
+            {
+              "id": "cit-world-5c",
+              "number": "(c)",
+              "officialText": "Show on a world map countries that use each of these five different forms of government.",
+              "responseType": "multi_photo",
+              "resourceRefs": [
+                {
+                  "resourceId": "res-87",
+                  "title": "World Maps (website)",
+                  "url": "https://worldmapblank.com/pages/free-maps",
+                  "resourceType": "website"
+                },
+                {
+                  "resourceId": "res-88",
+                  "title": "Political World Maps (website)",
+                  "url": "https://freeworldmaps.net/political.html",
+                  "resourceType": "website"
                 }
               ]
             }
@@ -642,6 +641,24 @@
                   "type": "text",
                   "placeholder": "Responsibilities & purpose"
                 }
+              ],
+              "defaultRows": [
+                {
+                  "role": "Ambassador",
+                  "description": ""
+                },
+                {
+                  "role": "Consul",
+                  "description": ""
+                },
+                {
+                  "role": "Bureau of Global Public Affairs",
+                  "description": ""
+                },
+                {
+                  "role": "United States and Foreign Commercial Service",
+                  "description": ""
+                }
               ]
             },
             {
@@ -667,31 +684,6 @@
                   "title": "Research Your Destination (video)",
                   "url": "https://youtu.be/YYRkAcJrDXI",
                   "resourceType": "video"
-                }
-              ]
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 4 Foreign Relations Roles Sheet",
-              "targetPartId": "cit-world-6b",
-              "mode": "table",
-              "rows": [
-                {
-                  "role": "Ambassador",
-                  "description": ""
-                },
-                {
-                  "role": "Consul",
-                  "description": ""
-                },
-                {
-                  "role": "Bureau of Global Public Affairs",
-                  "description": ""
-                },
-                {
-                  "role": "United States and Foreign Commercial Service",
-                  "description": ""
                 }
               ]
             }
@@ -842,7 +834,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "selectionCount": 2
         }
       ]
     }

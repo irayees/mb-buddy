@@ -160,15 +160,8 @@
                   "type": "text",
                   "placeholder": "Warranty, coupon, wait for sale?"
                 }
-              ]
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill Comparison Shopping Sheet (3 Sources)",
-              "targetPartId": "pm-1c-2",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "source": "Price Source 1",
                   "model": "New",
@@ -271,21 +264,8 @@
                   "type": "text",
                   "placeholder": "Variance or notes"
                 }
-              ]
-            },
-            {
-              "id": "pm-2d",
-              "number": "(d)",
-              "officialText": "Compare your budget with your actual income and expenses to understand when your budget worked and when it did not work. With your counselor, discuss what you might do differently the next time.",
-              "responseType": "long_text"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 13-Week Actuals Tracking Sheet",
-              "targetPartId": "pm-2c",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "week": "Week 1",
                   "income": 0,
@@ -378,6 +358,12 @@
                   "notes": ""
                 }
               ]
+            },
+            {
+              "id": "pm-2d",
+              "number": "(d)",
+              "officialText": "Compare your budget with your actual income and expenses to understand when your budget worked and when it did not work. With your counselor, discuss what you might do differently the next time.",
+              "responseType": "long_text"
             }
           ]
         },
@@ -462,7 +448,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "selectionCount": 5
         },
         {
           "id": "pm-4",
@@ -805,6 +792,43 @@
                   "type": "text",
                   "placeholder": "4:30 PM - Homework"
                 }
+              ],
+              "defaultRows": [
+                {
+                  "day": "Monday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Tuesday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Wednesday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Thursday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Friday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Saturday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                },
+                {
+                  "day": "Sunday",
+                  "setActivities": "",
+                  "plannedTasks": ""
+                }
               ]
             },
             {
@@ -831,6 +855,43 @@
                   "type": "text",
                   "placeholder": "Planned 4:30 PM / Done 5:00 PM"
                 }
+              ],
+              "defaultRows": [
+                {
+                  "day": "Monday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Tuesday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Wednesday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Thursday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Friday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Saturday",
+                  "task": "",
+                  "comparison": ""
+                },
+                {
+                  "day": "Sunday",
+                  "task": "",
+                  "comparison": ""
+                }
               ]
             },
             {
@@ -846,92 +907,6 @@
               "title": "Time Management for Teens (video)",
               "url": "https://youtu.be/CBEQxJK9Y6Q",
               "resourceType": "video"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 7-Day Calendar in (b)",
-              "targetPartId": "pm-8b",
-              "mode": "table",
-              "rows": [
-                {
-                  "day": "Monday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Tuesday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Wednesday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Thursday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Friday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Saturday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                },
-                {
-                  "day": "Sunday",
-                  "setActivities": "",
-                  "plannedTasks": ""
-                }
-              ]
-            },
-            {
-              "label": "Pre-fill 7-Day Diary in (c)",
-              "targetPartId": "pm-8c",
-              "mode": "table",
-              "rows": [
-                {
-                  "day": "Monday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Tuesday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Wednesday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Thursday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Friday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Saturday",
-                  "task": "",
-                  "comparison": ""
-                },
-                {
-                  "day": "Sunday",
-                  "task": "",
-                  "comparison": ""
-                }
-              ]
             }
           ]
         },
@@ -1107,15 +1082,8 @@
                   "type": "text",
                   "placeholder": "Savings, scholarships, work"
                 }
-              ]
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill Career Cost Breakdown Sheet",
-              "targetPartId": "pm-10b-sheet",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "expense": "Tuition & Fees",
                   "amount": 0,

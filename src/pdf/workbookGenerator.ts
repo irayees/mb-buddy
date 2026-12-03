@@ -1,17 +1,25 @@
-import autoTable from 'jspdf-autotable';
 import {
-  AttachmentMetadata,
   BadgeDefinition,
   BadgeEnrollment,
   BadgeVersion,
+  FieldDefinition,
   RequirementDefinition,
   RequirementResponseDoc,
   ResponseType,
   StructuredResponseValue,
 } from '../types/badge';
 import { ScoutProfile } from '../types/user';
+import {
+  buildEffectiveTableRows,
+  formatWorkbookNumber,
+  getNestingDepth,
+  getSelectionCount,
+  getTopLevelSelectableOptions,
+  resolveSelectedIds,
+} from '../utils/requirementLogic';
+import { calculateEnrollmentProgress } from '../utils/progress';
 
-interface GenerateWorkbookInput {
+export interface GenerateWorkbookPdfParams {
   profile: ScoutProfile;
   enrollment: BadgeEnrollment;
   badge: BadgeDefinition;
@@ -19,435 +27,676 @@ interface GenerateWorkbookInput {
   responses: Record<string, RequirementResponseDoc>;
 }
 
-async function fetchImageAsDataUrl(
-  url: string
-): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG'; width: number; height: number } | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const format: 'PNG' | 'JPEG' = blob.type === 'image/png' ? 'PNG' : 'JPEG';
+function normalizePdfText(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u2022/g, '*');
+}
 
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error('Failed to read image blob'));
-      reader.readAsDataURL(blob);
-    });
-
-    const dims = await new Promise<{ width: number; height: number }>((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve({ width: img.naturalWidth || 400, height: img.naturalHeight || 300 });
-      img.onerror = () => resolve({ width: 400, height: 300 });
-      img.src = dataUrl;
-    });
-
-    return { dataUrl, format, ...dims };
-  } catch {
-    return null;
+function splitMultilineParagraphs(
+  doc: import('jspdf').jsPDF,
+  text: string,
+  maxWidth: number
+): string[] {
+  const clean = normalizePdfText(text);
+  if (!clean.trim()) return [];
+  const rawLines = clean.split('\n');
+  const out: string[] = [];
+  for (const rawLine of rawLines) {
+    if (rawLine.trim() === '') {
+      out.push('');
+    } else {
+      const wrapped = doc.splitTextToSize(rawLine, maxWidth) as string[];
+      out.push(...wrapped);
+    }
   }
+  return out;
 }
 
-function formatCurrency(val?: number): string {
-  const num = Number(val ?? 0);
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(num);
-}
-
-export function buildWorkbookFilename(badgeName: string, profile: ScoutProfile): string {
-  const safeBadge = badgeName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const safeName = `${profile.firstName}_${profile.lastName}`
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
-  const dateStr = new Date().toISOString().slice(0, 10);
-  return `${safeBadge}_${safeName || 'Scout'}_${dateStr}.pdf`;
-}
-
-export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<void> {
-  const { profile, enrollment, badge, version, responses } = input;
-
+export async function generateWorkbookPdf({
+  profile,
+  enrollment,
+  badge,
+  version,
+  responses,
+}: GenerateWorkbookPdfParams): Promise<void> {
   const { jsPDF } = await import('jspdf');
-
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 48;
-  const contentWidth = pageWidth - margin * 2;
-  const bottomLimit = pageHeight - 54;
 
-  let cursorY = margin;
+  const pageWidth = doc.internal.pageSize.getWidth(); // 612
+  const pageHeight = doc.internal.pageSize.getHeight(); // 792
+  const marginX = 44;
+  const topMargin = 48;
+  const bottomMargin = 46;
+  const contentWidth = pageWidth - marginX * 2;
+  const maxY = pageHeight - bottomMargin;
 
-  const ensureSpace = (neededPt: number) => {
-    if (cursorY + neededPt > bottomLimit) {
+  let y = topMargin;
+
+  const progress = calculateEnrollmentProgress(version.requirements, responses);
+  const p = profile as unknown as Record<string, unknown>;
+  const fullName = [p.firstName, p.lastName].filter(Boolean).join(" ").trim();
+  const scoutName = normalizePdfText(
+    fullName || String(p.displayName || p.name || "Scout")
+  );
+  const unitLabel = normalizePdfText(
+    String(
+      p.unit ||
+        p.troop ||
+        [p.unitType, p.unitNumber].filter(Boolean).join(" ") ||
+        ""
+    )
+  );
+  const counselorName = normalizePdfText(
+    enrollment.counselor?.hasCounselor && enrollment.counselor.name
+      ? enrollment.counselor.name
+      : ''
+  );
+  const counselorContact = normalizePdfText(
+    [enrollment.counselor?.email, enrollment.counselor?.phone].filter(Boolean).join(' | ')
+  );
+
+  const ensureSpace = (neededHeight: number) => {
+    if (y + neededHeight > maxY) {
       doc.addPage();
-      cursorY = margin;
+      y = topMargin + 14;
     }
   };
 
-  const writeWrappedText = (
-    text: string,
-    opts: { fontSize?: number; bold?: boolean; color?: [number, number, number]; lineHeight?: number; indent?: number } = {}
-  ) => {
-    const fontSize = opts.fontSize ?? 10.5;
-    const lineHeight = opts.lineHeight ?? fontSize * 1.42;
-    const indent = opts.indent ?? 0;
-    doc.setFont('helvetica', opts.bold ? 'bold' : 'normal');
-    doc.setFontSize(fontSize);
-    const [r, g, b] = opts.color ?? [30, 41, 59];
-    doc.setTextColor(r, g, b);
-
-    const lines = doc.splitTextToSize(text, contentWidth - indent) as string[];
-    for (const line of lines) {
-      ensureSpace(lineHeight);
-      doc.text(line, margin + indent, cursorY);
-      cursorY += lineHeight;
-    }
-  };
-
-  const badgePng = await fetchImageAsDataUrl(badge.imageUrl);
-  let headerTextX = margin;
-  if (badgePng) {
-    const logoSize = 54;
-    const ratio = badgePng.width / badgePng.height;
-    const drawW = ratio >= 1 ? logoSize : logoSize * ratio;
-    const drawH = ratio >= 1 ? logoSize / ratio : logoSize;
-    doc.addImage(badgePng.dataUrl, badgePng.format, margin, cursorY, drawW, drawH);
-    headerTextX = margin + logoSize + 14;
-  }
+  // --- PAGE 1 TRADITIONAL WORKBOOK HEADER ---
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(1.4);
+  doc.line(marginX, y, marginX + contentWidth, y);
+  y += 16;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`${badge.name} Merit Badge Workbook`, headerTextX, cursorY + 18);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(71, 85, 105);
-  const generatedAtStr = new Date().toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-  const versionLine = [
-    `Requirement Version: ${enrollment.requirementVersion}`,
-    version.lastVerified ? `Source Verified: ${version.lastVerified}` : null,
-    `Generated: ${generatedAtStr}`,
-  ]
-    .filter(Boolean)
-    .join('  •  ');
-  doc.text(versionLine, headerTextX, cursorY + 35);
-
-  cursorY += 66;
-
-  const counselorSummary = enrollment.counselor?.hasCounselor
-    ? [
-        enrollment.counselor.name || 'Assigned',
-        enrollment.counselor.email,
-        enrollment.counselor.phone,
-      ]
-        .filter(Boolean)
-        .join(' | ')
-    : 'Not assigned yet';
-
-  autoTable(doc, {
-    startY: cursorY,
-    margin: { left: margin, right: margin },
-    theme: 'grid',
-    styles: { fontSize: 9.5, cellPadding: 6, textColor: [30, 41, 59], lineColor: [203, 213, 225] },
-    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
-    body: [
-      [
-        `Scout: ${profile.firstName} ${profile.lastName}`,
-        `Troop: ${profile.troopNumber || '—'}${profile.council ? ` (${profile.council})` : ''}`,
-      ],
-      [
-        `Member ID: ${profile.memberId || 'Not provided'}`,
-        `Counselor: ${counselorSummary}`,
-      ],
-    ],
-  });
-
-  cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
-
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  const disclaimerText =
-    'This workbook reflects information entered by the Scout and does not itself constitute counselor approval or official advancement completion.';
-  const discLines = doc.splitTextToSize(disclaimerText, contentWidth - 16) as string[];
-  const boxH = discLines.length * 13 + 12;
-  doc.roundedRect(margin, cursorY, contentWidth, boxH, 4, 4, 'FD');
-  doc.setFont('helvetica', 'italic');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
-  doc.text(discLines, margin + 8, cursorY + 14);
-  cursorY += boxH + 18;
+  doc.text('SCOUTING AMERICA  |  MERIT BADGE WORKBOOK', marginX, y);
 
-  const renderAttachments = async (attachments?: AttachmentMetadata[]) => {
-    if (!attachments || attachments.length === 0) return;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Requirements Version ${enrollment.requirementVersion}`, marginX + contentWidth, y, {
+    align: 'right',
+  });
+  y += 18;
 
-    const imageAtts = attachments.filter((a) => a.mimeType.startsWith('image/'));
-    const fileAtts = attachments.filter((a) => !a.mimeType.startsWith('image/'));
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.setTextColor(15, 23, 42);
+  doc.text(normalizePdfText(`${badge.name} Merit Badge`), marginX, y);
+  y += 10;
 
-    if (imageAtts.length > 0) {
+  // Classic 2-column bordered Scout & Counselor metadata grid
+  const metaRows: [string, string, string, string][] = [
+    ["Scout's Name:", scoutName, 'Unit:', unitLabel],
+    ["Counselor's Name:", counselorName, "Counselor's Contact:", counselorContact],
+    [
+      'Goal Date:',
+      normalizePdfText(enrollment.targetCompletionDate || ''),
+      'Progress:',
+      `${progress.completed} of ${progress.total} requirements complete`,
+    ],
+  ];
+
+  const col1W = contentWidth * 0.54;
+  const col2W = contentWidth - col1W;
+  const metaRowH = 20;
+
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.75);
+
+  for (const [l1, v1, l2, v2] of metaRows) {
+    doc.rect(marginX, y, col1W, metaRowH);
+    doc.rect(marginX + col1W, y, col2W, metaRowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(l1, marginX + 6, y + 13);
+    const l1W = doc.getTextWidth(l1) + 10;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    const maxV1W = col1W - l1W - 6;
+    const clippedV1 = doc.splitTextToSize(v1, maxV1W)[0] || '';
+    doc.text(clippedV1, marginX + l1W, y + 13);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(51, 65, 85);
+    doc.text(l2, marginX + col1W + 6, y + 13);
+    const l2W = doc.getTextWidth(l2) + 10;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    const maxV2W = col2W - l2W - 6;
+    const clippedV2 = doc.splitTextToSize(v2, maxV2W)[0] || '';
+    doc.text(clippedV2, marginX + col1W + l2W, y + 13);
+
+    y += metaRowH;
+  }
+
+  y += 14;
+
+  // --- HELPER: DRAW QUESTION PROMPT ---
+  const measureQuestionHeight = (
+    numLabel: string,
+    questionText: string,
+    indentX: number,
+    isTopLevel: boolean
+  ): { height: number; lines: string[]; numColW: number } => {
+    const numColW = isTopLevel ? 24 : 36;
+    const textW = contentWidth - indentX - numColW;
+    doc.setFont('helvetica', isTopLevel ? 'bold' : 'bold');
+    doc.setFontSize(isTopLevel ? 10 : 9.5);
+    const lines = splitMultilineParagraphs(doc, questionText, textW);
+    const lineH = isTopLevel ? 13.5 : 13;
+    return {
+      height: Math.max(lineH, lines.length * lineH + 3),
+      lines,
+      numColW,
+    };
+  };
+
+  const drawQuestionPrompt = (
+    numLabel: string,
+    lines: string[],
+    indentX: number,
+    numColW: number,
+    isTopLevel: boolean
+  ) => {
+    const startX = marginX + indentX;
+    const lineH = isTopLevel ? 13.5 : 13;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isTopLevel ? 10 : 9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${numLabel}.`, startX, y + 10);
+
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== '') {
+        doc.text(lines[i], startX + numColW, y + 10 + i * lineH);
+      }
+    }
+    y += Math.max(lineH, lines.length * lineH + 3);
+  };
+
+  // --- HELPER: DRAW DYNAMICALLY SIZED TEXT ANSWER BOX (NO "SCOUT RESPONSE" LABEL) ---
+  const drawDynamicTextAnswer = (answerText: string, indentX: number, numColW: number) => {
+    const boxX = marginX + indentX + numColW;
+    const boxW = contentWidth - indentX - numColW;
+    const padX = 8;
+    const padY = 6;
+    const lineH = 13;
+    const innerW = boxW - padX * 2;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+
+    const wrappedLines = splitMultilineParagraphs(doc, answerText, innerW);
+
+    // Compact single-line blank writing space when unanswered (no huge blank boxes)
+    if (wrappedLines.length === 0) {
       ensureSpace(24);
-      writeWrappedText('EVIDENCE / PHOTOGRAPHS', {
-        fontSize: 8.5,
-        bold: true,
-        color: [100, 116, 139],
-      });
-
-      const loadedImages = await Promise.all(
-        imageAtts.map(async (att) => ({
-          att,
-          img: await fetchImageAsDataUrl(att.downloadUrl),
-        }))
-      );
-
-      let idx = 0;
-      while (idx < loadedImages.length) {
-        const remaining = loadedImages.length - idx;
-        const perRow = remaining >= 2 ? 2 : 1;
-        const gap = 14;
-        const slotMaxW = perRow === 2 ? (contentWidth - gap) / 2 : Math.min(contentWidth, 340);
-        const slotMaxH = perRow === 2 ? 190 : 240;
-
-        let rowMaxHeight = 0;
-        const rowItems = loadedImages.slice(idx, idx + perRow).map((entry) => {
-          const natW = entry.img?.width ?? entry.att.width ?? 400;
-          const natH = entry.img?.height ?? entry.att.height ?? 300;
-          const scale = Math.min(slotMaxW / natW, slotMaxH / natH, 1);
-          const drawW = natW * scale;
-          const drawH = natH * scale;
-          rowMaxHeight = Math.max(rowMaxHeight, drawH);
-          return { ...entry, drawW, drawH };
-        });
-
-        ensureSpace(rowMaxHeight + 30);
-
-        rowItems.forEach((item, colIdx) => {
-          const x = margin + colIdx * (slotMaxW + gap);
-          if (item.img) {
-            doc.addImage(item.img.dataUrl, item.img.format, x, cursorY, item.drawW, item.drawH);
-          } else {
-            doc.setDrawColor(203, 213, 225);
-            doc.rect(x, cursorY, slotMaxW, 60);
-            doc.setFontSize(8.5);
-            doc.text(`[Image: ${item.att.filename}]`, x + 8, cursorY + 32);
-          }
-          const caption = item.att.caption ? `${item.att.caption} (${item.att.filename})` : item.att.filename;
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(8.5);
-          doc.setTextColor(71, 85, 105);
-          const capLines = doc.splitTextToSize(caption, slotMaxW) as string[];
-          doc.text(capLines, x, cursorY + item.drawH + 11);
-        });
-
-        cursorY += rowMaxHeight + 26;
-        idx += perRow;
-      }
-    }
-
-    for (const f of fileAtts) {
-      ensureSpace(16);
-      writeWrappedText(`Attached File: ${f.filename} (${Math.round(f.sizeBytes / 1024)} KB)`, {
-        fontSize: 9.5,
-        color: [51, 65, 85],
-      });
-    }
-  };
-
-  const renderLeafBlock = async (params: {
-    label: string;
-    officialText: string;
-    responseType: Exclude<ResponseType, 'multi_part'>;
-    value?: StructuredResponseValue;
-    fields?: RequirementDefinition['fields'];
-  }) => {
-    ensureSpace(54);
-
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, cursorY, pageWidth - margin, cursorY);
-    cursorY += 14;
-
-    writeWrappedText(params.label.toUpperCase(), {
-      fontSize: 10.5,
-      bold: true,
-      color: [15, 23, 42],
-      lineHeight: 14,
-    });
-
-    writeWrappedText(params.officialText, {
-      fontSize: 9.5,
-      color: [71, 85, 105],
-      lineHeight: 13.5,
-    });
-    cursorY += 4;
-
-    writeWrappedText('SCOUT RESPONSE', {
-      fontSize: 8.5,
-      bold: true,
-      color: [100, 116, 139],
-      lineHeight: 12,
-    });
-
-    const val = params.value;
-
-    if (params.responseType === 'budget') {
-      const entries = val?.budgetEntries ?? [];
-      if (entries.length === 0) {
-        writeWrappedText('Response not provided.', { fontSize: 10, color: [100, 116, 139] });
-      } else {
-        const plannedTotal = entries.reduce((s, e) => s + (Number(e.plannedAmount) || 0), 0);
-        const actualTotal = entries.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
-        const diff = plannedTotal - actualTotal;
-
-        ensureSpace(60);
-        autoTable(doc, {
-          startY: cursorY,
-          margin: { left: margin, right: margin },
-          theme: 'striped',
-          headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 9 },
-          bodyStyles: { fontSize: 9, textColor: [30, 41, 59] },
-          footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
-          columnStyles: {
-            3: { halign: 'right' },
-            4: { halign: 'right' },
-          },
-          head: [['Date', 'Category', 'Description', 'Planned', 'Actual']],
-          body: entries.map((e) => [
-            e.date || '—',
-            e.category || '—',
-            e.description || '—',
-            formatCurrency(e.plannedAmount),
-            formatCurrency(e.actualAmount),
-          ]),
-          foot: [
-            [
-              'TOTAL',
-              '',
-              `Difference: ${diff >= 0 ? '+' : ''}${formatCurrency(diff)}`,
-              formatCurrency(plannedTotal),
-              formatCurrency(actualTotal),
-            ],
-          ],
-        });
-        cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12;
-      }
-      return;
-    }
-
-    if (params.responseType === 'table' || params.responseType === 'activity_log') {
-      const rows = val?.tableRows ?? [];
-      const cols = params.fields ?? [];
-      if (rows.length === 0 || cols.length === 0) {
-        writeWrappedText('Response not provided.', { fontSize: 10, color: [100, 116, 139] });
-      } else {
-        ensureSpace(50);
-        autoTable(doc, {
-          startY: cursorY,
-          margin: { left: margin, right: margin },
-          theme: 'striped',
-          headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 9 },
-          bodyStyles: { fontSize: 9, textColor: [30, 41, 59] },
-          head: [cols.map((c) => c.label)],
-          body: rows.map((r) =>
-            cols.map((c) => {
-              const raw = r.values[c.key];
-              if (raw === undefined || raw === '') return '—';
-              return c.type === 'currency' ? formatCurrency(Number(raw)) : String(raw);
-            })
-          ),
-        });
-        cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12;
-      }
-      return;
-    }
-
-    if (
-      params.responseType === 'photo' ||
-      params.responseType === 'multi_photo' ||
-      params.responseType === 'file'
-    ) {
-      if (!val?.attachments || val.attachments.length === 0) {
-        writeWrappedText('Response not provided.', { fontSize: 10, color: [100, 116, 139] });
-      } else {
-        await renderAttachments(val.attachments);
-      }
-      return;
-    }
-
-    let scalarText = '';
-    if (params.responseType === 'number' && typeof val?.numberValue === 'number') {
-      scalarText = String(val.numberValue);
-    } else if (params.responseType === 'date' && val?.dateValue) {
-      scalarText = val.dateValue;
-    } else if (params.responseType === 'acknowledgement' && val?.acknowledged) {
-      scalarText = 'Acknowledged by Scout.';
-    } else if (val?.text?.trim()) {
-      scalarText = val.text.trim();
-    }
-
-    if (scalarText) {
-      writeWrappedText(scalarText, { fontSize: 10.5, color: [15, 23, 42] });
-    } else {
-      writeWrappedText('Response not provided.', { fontSize: 10, color: [100, 116, 139] });
-    }
-
-    if (val?.attachments?.length) {
-      await renderAttachments(val.attachments);
-    }
-
-    cursorY += 8;
-  };
-
-  for (const req of version.requirements) {
-    const docResp = responses[req.id]?.responseData;
-
-    if (req.responseType === 'multi_part' && req.subRequirements?.length) {
-      ensureSpace(46);
       doc.setDrawColor(148, 163, 184);
-      doc.line(margin, cursorY, pageWidth - margin, cursorY);
-      cursorY += 15;
-      writeWrappedText(
-        `REQUIREMENT ${req.number}${req.title ? ` — ${req.title}` : ''}`.toUpperCase(),
-        { fontSize: 11, bold: true, color: [15, 23, 42] }
-      );
-      writeWrappedText(req.officialText, { fontSize: 9.5, color: [71, 85, 105] });
-      cursorY += 4;
+      doc.setLineWidth(0.65);
+      doc.rect(boxX, y, boxW, 20);
+      y += 25;
+      return;
+    }
 
-      for (const sub of req.subRequirements) {
-        await renderLeafBlock({
-          label: `Requirement ${sub.number}${sub.title ? ` — ${sub.title}` : ''}`,
-          officialText: sub.officialText,
-          responseType: sub.responseType,
-          value: docResp?.parts?.[sub.id],
-          fields: sub.fields,
-        });
+    // Dynamically expand to fit exact lines; split cleanly across pages if answer spans multiple pages
+    let idx = 0;
+    while (idx < wrappedLines.length) {
+      const availH = maxY - y - 4;
+      const maxLinesHere = Math.max(1, Math.floor((availH - padY * 2) / lineH));
+      const chunk = wrappedLines.slice(idx, idx + maxLinesHere);
+      const boxH = Math.max(22, chunk.length * lineH + padY * 2);
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.7);
+      doc.rect(boxX, y, boxW, boxH);
+
+      // Subtle left workbook accent rule to visually distinguish answer from question
+      doc.setFillColor(71, 85, 105);
+      doc.rect(boxX, y, 2, boxH, 'F');
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+
+      for (let i = 0; i < chunk.length; i++) {
+        if (chunk[i] !== '') {
+          doc.text(chunk[i], boxX + padX, y + padY + 9 + i * lineH);
+        }
       }
-    } else if (req.responseType !== 'multi_part') {
-      await renderLeafBlock({
-        label: `Requirement ${req.number}${req.title ? ` — ${req.title}` : ''}`,
-        officialText: req.officialText,
-        responseType: req.responseType,
-        value: docResp,
-        fields: req.fields,
-      });
+
+      y += boxH + 5;
+      idx += chunk.length;
+
+      if (idx < wrappedLines.length) {
+        doc.addPage();
+        y = topMargin + 14;
+      }
+    }
+  };
+
+  // --- HELPER: DRAW STRUCTURED GRID TABLE ---
+  const drawGridTable = (
+    headers: string[],
+    bodyRows: string[][],
+    indentX: number,
+    numColW: number
+  ) => {
+    const tableX = marginX + indentX + numColW;
+    const tableW = contentWidth - indentX - numColW;
+    const colCount = Math.max(1, headers.length);
+    const colW = tableW / colCount;
+    const padX = 5;
+    const padY = 4.5;
+    const lineH = 11.5;
+
+    const drawHeaderRow = () => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      const headerWrapped = headers.map((h) => splitMultilineParagraphs(doc, h, colW - padX * 2));
+      const maxHeaderLines = Math.max(1, ...headerWrapped.map((l) => l.length));
+      const headerH = maxHeaderLines * lineH + padY * 2;
+
+      ensureSpace(headerH + 18);
+
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.7);
+      doc.rect(tableX, y, tableW, headerH, 'FD');
+
+      doc.setTextColor(15, 23, 42);
+      for (let c = 0; c < colCount; c++) {
+        const cx = tableX + c * colW;
+        if (c > 0) doc.line(cx, y, cx, y + headerH);
+        const lines = headerWrapped[c];
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i] !== '') {
+            doc.text(lines[i], cx + padX, y + padY + 8 + i * lineH);
+          }
+        }
+      }
+      y += headerH;
+    };
+
+    drawHeaderRow();
+
+    const rowsToRender = bodyRows.length > 0 ? bodyRows : [headers.map(() => '')];
+    for (const rCells of rowsToRender) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      const cellWrapped = headers.map((_, c) =>
+        splitMultilineParagraphs(doc, rCells[c] ?? '', colW - padX * 2)
+      );
+      const maxLines = Math.max(1, ...cellWrapped.map((l) => l.length));
+      const rowH = maxLines * lineH + padY * 2;
+
+      if (y + rowH > maxY) {
+        doc.addPage();
+        y = topMargin + 14;
+        drawHeaderRow();
+      }
+
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.6);
+      doc.rect(tableX, y, tableW, rowH);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+
+      for (let c = 0; c < colCount; c++) {
+        const cx = tableX + c * colW;
+        if (c > 0) doc.line(cx, y, cx, y + rowH);
+        const lines = cellWrapped[c];
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i] !== '') {
+            doc.text(lines[i], cx + padX, y + padY + 8 + i * lineH);
+          }
+        }
+      }
+      y += rowH;
+    }
+
+    y += 6;
+  };
+
+  // --- HELPER: RENDER LEAF ANSWER ---
+  const renderLeafAnswer = (
+    responseType: Exclude<ResponseType, 'multi_part'>,
+    val: StructuredResponseValue | undefined,
+    fields: FieldDefinition[] | undefined,
+    defaultRows: Record<string, string | number>[] | undefined,
+    indentX: number,
+    numColW: number
+  ) => {
+    if (responseType === 'table' || responseType === 'activity_log') {
+      const cols =
+        fields && fields.length > 0
+          ? fields
+          : [
+              { key: 'item', label: 'Item', type: 'text' as const },
+              { key: 'details', label: 'Details', type: 'text' as const },
+            ];
+      const rows = buildEffectiveTableRows(val?.tableRows, defaultRows);
+      const headers = cols.map((c) => c.label);
+      const body = rows.map((r) =>
+        cols.map((c) => {
+          const raw = r.values?.[c.key];
+          if (raw === undefined || raw === null || raw === '') return '';
+          if (c.type === 'currency') return `$${raw}`;
+          return String(raw);
+        })
+      );
+      drawGridTable(headers, body, indentX, numColW);
+      return;
+    }
+
+    if (responseType === 'budget') {
+      const entries = val?.budgetEntries ?? [];
+      const headers = ['Date / Week', 'Category', 'Description', 'Expected ($)', 'Actual ($)'];
+      const body = entries.map((e) => [
+        e.date || '',
+        e.category || '',
+        e.description || '',
+        e.plannedAmount ? `$${Number(e.plannedAmount).toFixed(2)}` : '$0.00',
+        e.actualAmount ? `$${Number(e.actualAmount).toFixed(2)}` : '$0.00',
+      ]);
+      if (entries.length > 0) {
+        const totP = entries.reduce((s, e) => s + (Number(e.plannedAmount) || 0), 0);
+        const totA = entries.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+        body.push(['', '', 'TOTAL', `$${totP.toFixed(2)}`, `$${totA.toFixed(2)}`]);
+      }
+      drawGridTable(headers, body, indentX, numColW);
+      return;
+    }
+
+    if (responseType === 'photo' || responseType === 'multi_photo' || responseType === 'file') {
+      const files = val?.attachments ?? [];
+      const fileLines = files.map((f) => `[Attachment: ${f.filename}]`);
+      const combined = [val?.text ?? '', ...fileLines].filter(Boolean).join('\n');
+      drawDynamicTextAnswer(combined, indentX, numColW);
+      return;
+    }
+
+    if (responseType === 'number') {
+      const str =
+        val?.numberValue !== null && val?.numberValue !== undefined ? String(val.numberValue) : '';
+      drawDynamicTextAnswer(str, indentX, numColW);
+      return;
+    }
+
+    if (responseType === 'date') {
+      drawDynamicTextAnswer(val?.dateValue ?? '', indentX, numColW);
+      return;
+    }
+
+    if (responseType === 'acknowledgement') {
+      drawDynamicTextAnswer(val?.acknowledged ? '[X] Completed' : '[ ] Not yet completed', indentX, numColW);
+      return;
+    }
+
+    drawDynamicTextAnswer(val?.text ?? '', indentX, numColW);
+  };
+
+  // --- ESTIMATE ANSWER HEIGHT SO QUESTION + ANSWER NEVER SPLIT UNNECESSARILY ---
+  const estimateLeafHeight = (
+    responseType: Exclude<ResponseType, 'multi_part'>,
+    val: StructuredResponseValue | undefined,
+    fields: FieldDefinition[] | undefined,
+    defaultRows: Record<string, string | number>[] | undefined,
+    indentX: number,
+    numColW: number
+  ): number => {
+    const boxW = contentWidth - indentX - numColW;
+    if (responseType === 'table' || responseType === 'activity_log') {
+      const rows = buildEffectiveTableRows(val?.tableRows, defaultRows);
+      return 24 + Math.max(1, rows.length) * 20;
+    }
+    if (responseType === 'budget') {
+      const rows = val?.budgetEntries ?? [];
+      return 24 + Math.max(1, rows.length + 1) * 20;
+    }
+    const text = val?.text ?? val?.dateValue ?? (val?.numberValue != null ? String(val.numberValue) : '');
+    if (!text.trim()) return 25;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    const lines = splitMultilineParagraphs(doc, text, boxW - 16);
+    return Math.min(260, lines.length * 13 + 18);
+  };
+
+  // --- RENDER ALL REQUIREMENTS IN TRADITIONAL WORKBOOK FLOW ---
+  for (let rIdx = 0; rIdx < version.requirements.length; rIdx++) {
+    const req = version.requirements[rIdx];
+    const respDoc = responses[req.id];
+    const val = respDoc?.responseData;
+
+    if (rIdx > 0) {
+      y += 4;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.5);
+      doc.line(marginX, y, marginX + contentWidth, y);
+      y += 10;
+    }
+
+    // Single-part requirement
+    if (
+      req.responseType !== 'multi_part' ||
+      !req.subRequirements ||
+      req.subRequirements.length === 0
+    ) {
+      const qMeas = measureQuestionHeight(req.number, req.officialText, 0, true);
+      const aEst = estimateLeafHeight(
+        req.responseType as Exclude<ResponseType, 'multi_part'>,
+        val,
+        req.fields,
+        req.defaultRows,
+        0,
+        qMeas.numColW
+      );
+      // Keep question and its answer together whenever they can fit on one page
+      if (qMeas.height + aEst <= maxY - topMargin) {
+        ensureSpace(qMeas.height + aEst);
+      } else {
+        ensureSpace(qMeas.height + 44);
+      }
+
+      drawQuestionPrompt(req.number, qMeas.lines, 0, qMeas.numColW, true);
+      renderLeafAnswer(
+        req.responseType as Exclude<ResponseType, 'multi_part'>,
+        val,
+        req.fields,
+        req.defaultRows,
+        0,
+        qMeas.numColW
+      );
+      continue;
+    }
+
+    // Multi-part requirement (ALL REQUIRED or CHOOSE X)
+    const allSubs = req.subRequirements;
+    const parts = val?.parts ?? {};
+    const chooseCount = getSelectionCount(req);
+    const topCandidates = getTopLevelSelectableOptions(allSubs);
+
+    let activeSubs = topCandidates;
+    let headerSuffix = '';
+
+    if (chooseCount !== null) {
+      const selectedIds = resolveSelectedIds(topCandidates, val?.selectedOptionIds, parts, allSubs);
+      activeSubs = topCandidates.filter((s) => selectedIds.includes(s.id));
+      headerSuffix = ` [Selected ${activeSubs.length} of ${chooseCount} required options]`;
+    }
+
+    const parentMeas = measureQuestionHeight(
+      req.number,
+      `${req.officialText}${headerSuffix}`,
+      0,
+      true
+    );
+
+    // Measure first sub-requirement so parent question is never orphaned without its first sub-item
+    let firstSubBlockH = 24;
+    if (activeSubs.length > 0) {
+      const firstSub = activeSubs[0];
+      const fDepth = getNestingDepth(firstSub.number);
+      const fIndent = fDepth >= 2 ? 26 : 14;
+      const fNum = formatWorkbookNumber(req.number, firstSub.number);
+      const fMeas = measureQuestionHeight(fNum, firstSub.officialText, fIndent, false);
+      const fEst = estimateLeafHeight(
+        firstSub.responseType,
+        parts[firstSub.id],
+        firstSub.fields,
+        firstSub.defaultRows,
+        fIndent,
+        fMeas.numColW
+      );
+      firstSubBlockH = fMeas.height + fEst;
+    }
+
+    ensureSpace(Math.min(maxY - topMargin, parentMeas.height + firstSubBlockH));
+    drawQuestionPrompt(req.number, parentMeas.lines, 0, parentMeas.numColW, true);
+
+    if (chooseCount !== null && activeSubs.length === 0) {
+      drawDynamicTextAnswer(`No options selected yet (select ${chooseCount} of ${topCandidates.length}).`, 14, 36);
+      continue;
+    }
+
+    for (const sub of activeSubs) {
+      const depth = getNestingDepth(sub.number);
+      const indentX = depth >= 2 ? 26 : 14;
+      const numLabel = formatWorkbookNumber(req.number, sub.number);
+      const subVal = parts[sub.id];
+      const nestedChoose = getSelectionCount(sub);
+
+      if (nestedChoose && sub.childOptionIds && sub.childOptionIds.length > 0) {
+        const childOptions = allSubs.filter((s) => sub.childOptionIds!.includes(s.id));
+        const selectedChildIds = resolveSelectedIds(
+          childOptions,
+          subVal?.selectedOptionIds,
+          parts,
+          allSubs
+        );
+        const activeChildren = childOptions.filter((c) => selectedChildIds.includes(c.id));
+        const subMeas = measureQuestionHeight(
+          numLabel,
+          `${sub.officialText} [Selected ${activeChildren.length} of ${nestedChoose}]`,
+          indentX,
+          false
+        );
+        ensureSpace(subMeas.height + 36);
+        drawQuestionPrompt(numLabel, subMeas.lines, indentX, subMeas.numColW, false);
+
+        if (activeChildren.length === 0) {
+          drawDynamicTextAnswer(`No organizations selected yet (select ${nestedChoose}).`, 26, 36);
+        } else {
+          for (const child of activeChildren) {
+            const cNum = formatWorkbookNumber(req.number, child.number);
+            const cMeas = measureQuestionHeight(cNum, child.officialText, 26, false);
+            const cEst = estimateLeafHeight(
+              child.responseType,
+              parts[child.id],
+              child.fields,
+              child.defaultRows,
+              26,
+              cMeas.numColW
+            );
+            if (cMeas.height + cEst <= maxY - topMargin) {
+              ensureSpace(cMeas.height + cEst);
+            } else {
+              ensureSpace(cMeas.height + 40);
+            }
+            drawQuestionPrompt(cNum, cMeas.lines, 26, cMeas.numColW, false);
+            renderLeafAnswer(
+              child.responseType,
+              parts[child.id],
+              child.fields,
+              child.defaultRows,
+              26,
+              cMeas.numColW
+            );
+          }
+        }
+        continue;
+      }
+
+      const subMeas = measureQuestionHeight(numLabel, sub.officialText, indentX, false);
+      const subEst = estimateLeafHeight(
+        sub.responseType,
+        subVal,
+        sub.fields,
+        sub.defaultRows,
+        indentX,
+        subMeas.numColW
+      );
+
+      // Keep sub-question and its answer together on the same page
+      if (subMeas.height + subEst <= maxY - topMargin) {
+        ensureSpace(subMeas.height + subEst);
+      } else {
+        ensureSpace(subMeas.height + 40);
+      }
+
+      drawQuestionPrompt(numLabel, subMeas.lines, indentX, subMeas.numColW, false);
+      renderLeafAnswer(
+        sub.responseType,
+        subVal,
+        sub.fields,
+        sub.defaultRows,
+        indentX,
+        subMeas.numColW
+      );
     }
   }
 
+  // --- CLEAN, CONSISTENT RUNNING HEADERS & FOOTERS ON ALL PAGES ---
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
+
+    if (p > 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(normalizePdfText(`${badge.name} Merit Badge Workbook`), marginX, 30);
+
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Scout: ${scoutName}`, marginX + contentWidth, 30, { align: 'right' });
+
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.5);
+      doc.line(marginX, 35, marginX + contentWidth, 35);
+    }
+
+    const footerY = pageHeight - 24;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.5);
+    doc.line(marginX, footerY - 10, marginX + contentWidth, footerY - 10);
+
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${badge.name} Workbook  •  ${profile.firstName} ${profile.lastName}`,
-      margin,
-      pageHeight - 26
+      normalizePdfText(`Scouting America  |  ${badge.name} Merit Badge Workbook`),
+      marginX,
+      footerY
     );
-    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 26, {
+    doc.text(`Page ${p} of ${totalPages}`, marginX + contentWidth, footerY, {
       align: 'right',
     });
   }
 
-  doc.save(buildWorkbookFilename(badge.name, profile));
+  const safeSlug = badge.slug || badge.id || 'merit-badge';
+  doc.save(`${safeSlug}-workbook.pdf`);
 }

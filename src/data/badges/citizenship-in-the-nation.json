@@ -81,35 +81,8 @@
                   "type": "text",
                   "placeholder": "Explain real-world impact"
                 }
-              ]
-            },
-            {
-              "id": "cit-nat-2-notes",
-              "number": "2 (Summary)",
-              "officialText": "Overall reflection on how these six purposes affect your family and community:",
-              "responseType": "long_text"
-            }
-          ],
-          "resourceRefs": [
-            {
-              "resourceId": "res-5",
-              "title": "What Does the Preamble Actually Mean? (video)",
-              "url": "https://youtu.be/eLQ3ZEnchB4",
-              "resourceType": "video"
-            },
-            {
-              "resourceId": "res-6",
-              "title": "What Is Ratification? (video)",
-              "url": "https://youtu.be/nXh2lEk2XNs",
-              "resourceType": "video"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 6 Preamble Purposes Sheet",
-              "targetPartId": "cit-nat-2-table",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "purpose": "1. Form a more perfect Union",
                   "impact": ""
@@ -135,6 +108,26 @@
                   "impact": ""
                 }
               ]
+            },
+            {
+              "id": "cit-nat-2-notes",
+              "number": "2 (Summary)",
+              "officialText": "Overall reflection on how these six purposes affect your family and community:",
+              "responseType": "long_text"
+            }
+          ],
+          "resourceRefs": [
+            {
+              "resourceId": "res-5",
+              "title": "What Does the Preamble Actually Mean? (video)",
+              "url": "https://youtu.be/eLQ3ZEnchB4",
+              "resourceType": "video"
+            },
+            {
+              "resourceId": "res-6",
+              "title": "What Is Ratification? (video)",
+              "url": "https://youtu.be/nXh2lEk2XNs",
+              "resourceType": "video"
             }
           ]
         },
@@ -215,6 +208,20 @@
                   "type": "text",
                   "placeholder": "Describe role and powers"
                 }
+              ],
+              "defaultRows": [
+                {
+                  "branch": "Legislative Branch (Congress)",
+                  "function": ""
+                },
+                {
+                  "branch": "Executive Branch (President & Cabinet)",
+                  "function": ""
+                },
+                {
+                  "branch": "Judicial Branch (Supreme Court & Federal Courts)",
+                  "function": ""
+                }
               ]
             },
             {
@@ -256,6 +263,20 @@
                   "label": "How It Checks & Balances the Others",
                   "type": "text",
                   "placeholder": "e.g., Veto, override, judicial review"
+                }
+              ],
+              "defaultRows": [
+                {
+                  "branch": "Legislative Branch",
+                  "checks": ""
+                },
+                {
+                  "branch": "Executive Branch",
+                  "checks": ""
+                },
+                {
+                  "branch": "Judicial Branch",
+                  "checks": ""
                 }
               ]
             },
@@ -309,53 +330,8 @@
                   "type": "text",
                   "placeholder": "e.g., Voting, contacting reps, jury duty"
                 }
-              ]
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 3 Branches in (a) Function Sheet",
-              "targetPartId": "cit-nat-3a",
-              "mode": "table",
-              "rows": [
-                {
-                  "branch": "Legislative Branch (Congress)",
-                  "function": ""
-                },
-                {
-                  "branch": "Executive Branch (President & Cabinet)",
-                  "function": ""
-                },
-                {
-                  "branch": "Judicial Branch (Supreme Court & Federal Courts)",
-                  "function": ""
-                }
-              ]
-            },
-            {
-              "label": "Pre-fill 3 Branches in (c) Checks & Balances",
-              "targetPartId": "cit-nat-3c",
-              "mode": "table",
-              "rows": [
-                {
-                  "branch": "Legislative Branch",
-                  "checks": ""
-                },
-                {
-                  "branch": "Executive Branch",
-                  "checks": ""
-                },
-                {
-                  "branch": "Judicial Branch",
-                  "checks": ""
-                }
-              ]
-            },
-            {
-              "label": "Pre-fill 3 Branches in (d) Citizen Involvement",
-              "targetPartId": "cit-nat-3d",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "branch": "Legislative Branch",
                   "involvement": ""
@@ -464,6 +440,33 @@
                   "type": "text",
                   "placeholder": "Key national stories"
                 }
+              ],
+              "defaultRows": [
+                {
+                  "day": "Day 1",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 2",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 3",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 4",
+                  "source": "",
+                  "issues": ""
+                },
+                {
+                  "day": "Day 5",
+                  "source": "",
+                  "issues": ""
+                }
               ]
             },
             {
@@ -503,40 +506,6 @@
               "title": "Politifact (website)",
               "url": "https://www.politifact.com/",
               "resourceType": "website"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 5-Day News Tracking Sheet",
-              "targetPartId": "cit-nat-5-log",
-              "mode": "table",
-              "rows": [
-                {
-                  "day": "Day 1",
-                  "source": "",
-                  "issues": ""
-                },
-                {
-                  "day": "Day 2",
-                  "source": "",
-                  "issues": ""
-                },
-                {
-                  "day": "Day 3",
-                  "source": "",
-                  "issues": ""
-                },
-                {
-                  "day": "Day 4",
-                  "source": "",
-                  "issues": ""
-                },
-                {
-                  "day": "Day 5",
-                  "source": "",
-                  "issues": ""
-                }
-              ]
             }
           ]
         },
@@ -736,7 +705,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "selectionCount": 2
         },
         {
           "id": "cit-nat-8",
@@ -770,27 +740,8 @@
                   "label": "Date Letter Sent",
                   "type": "date"
                 }
-              ]
-            },
-            {
-              "id": "cit-nat-8-letter",
-              "number": "8 (Letter & Response)",
-              "officialText": "Your letter explaining your views on a national issue and any response received:",
-              "responseType": "long_text"
-            },
-            {
-              "id": "cit-nat-8-files",
-              "number": "8 (Correspondence Attachments)",
-              "officialText": "Upload copies/screenshots of your correspondence and response:",
-              "responseType": "multi_photo"
-            }
-          ],
-          "sheetPresets": [
-            {
-              "label": "Pre-fill 3 Congressional Offices",
-              "targetPartId": "cit-nat-8-reps",
-              "mode": "table",
-              "rows": [
+              ],
+              "defaultRows": [
                 {
                   "office": "U.S. Senator 1",
                   "name": "",
@@ -807,6 +758,18 @@
                   "dateSent": ""
                 }
               ]
+            },
+            {
+              "id": "cit-nat-8-letter",
+              "number": "8 (Letter & Response)",
+              "officialText": "Your letter explaining your views on a national issue and any response received:",
+              "responseType": "long_text"
+            },
+            {
+              "id": "cit-nat-8-files",
+              "number": "8 (Correspondence Attachments)",
+              "officialText": "Upload copies/screenshots of your correspondence and response:",
+              "responseType": "multi_photo"
             }
           ]
         }
