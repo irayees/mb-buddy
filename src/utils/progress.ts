@@ -1,111 +1,77 @@
-import {
-  RequirementDefinition,
-  RequirementResponseDoc,
-  ResponseType,
-  StructuredResponseValue,
-} from '../types/badge';
+import { RequirementDefinition, RequirementResponseDoc, ResponseType, StructuredResponseValue, MoneyWeek } from '../types/badge';
 
-export type ItemCompletionState = 'not_started' | 'in_progress' | 'completed';
+export type ItemCompletionState = 'not_started' | 'in_progress' | 'ready_for_review';
+export interface NodeProgress { requiredUnits: number; readyUnits: number; state: ItemCompletionState; selectedUnits?: number; }
 
-export interface ProgressSummary {
-  completed: number;
-  total: number;
-  percentage: number;
+function textMeaningful(value?: string, minLength = 3) { return Boolean(value?.trim() && value.trim().length >= minLength); }
+
+export function evaluateLeafCompletion(type: Exclude<ResponseType, 'multi_part'>, data?: StructuredResponseValue, manualReady = false): ItemCompletionState {
+  if (!data) return 'not_started';
+  let hasWork = false; let deterministic = false;
+  switch (type) {
+    case 'short_text': case 'long_text': hasWork = textMeaningful(data.text); deterministic = Boolean(data.readyForCounselor && hasWork); break;
+    case 'number': hasWork = typeof data.numberValue === 'number'; deterministic = hasWork; break;
+    case 'date': hasWork = Boolean(data.dateValue); deterministic = hasWork; break;
+    case 'acknowledgement': hasWork = Boolean(data.acknowledged); deterministic = hasWork; break;
+    case 'photo': case 'multi_photo': case 'file': hasWork = Boolean(data.attachments?.length); deterministic = hasWork; break;
+    case 'table': case 'activity_log': hasWork = Boolean(data.tableRows?.length); deterministic = Boolean(data.tableRows?.length && data.tableRows.every((r) => Object.values(r.values).some((v) => String(v).trim()))); break;
+    case 'budget': hasWork = Boolean(data.moneyWeeks?.length || data.budgetEntries?.length); deterministic = Boolean(data.moneyWeeks?.length === 13 || data.budgetEntries?.length); break;
+    default: hasWork = Boolean(data.text?.trim());
+  }
+  if (deterministic || (manualReady && data.readyForCounselor && hasWork)) return 'ready_for_review';
+  return hasWork ? 'in_progress' : 'not_started';
 }
 
-export function evaluateLeafCompletion(
-  responseType: Exclude<ResponseType, 'multi_part'>,
-  value?: StructuredResponseValue
-): ItemCompletionState {
-  if (!value) return 'not_started';
-
-  switch (responseType) {
-    case 'short_text':
-    case 'long_text': {
-      const trimmed = (value.text ?? '').trim();
-      if (!trimmed) return 'not_started';
-      return trimmed.length >= 2 ? 'completed' : 'in_progress';
-    }
-    case 'number':
-      return typeof value.numberValue === 'number' && !Number.isNaN(value.numberValue)
-        ? 'completed'
-        : 'not_started';
-    case 'date':
-      return value.dateValue ? 'completed' : 'not_started';
-    case 'acknowledgement':
-      return value.acknowledged ? 'completed' : 'not_started';
-    case 'photo':
-    case 'multi_photo':
-    case 'file':
-      return (value.attachments?.length ?? 0) > 0 ? 'completed' : 'not_started';
-    case 'budget':
-      return (value.budgetEntries?.length ?? 0) > 0 ? 'completed' : 'not_started';
-    case 'table':
-    case 'activity_log':
-      return (value.tableRows?.length ?? 0) > 0 ? 'completed' : 'not_started';
-    default:
-      return 'not_started';
-  }
+function childrenFor(node: RequirementDefinition): RequirementDefinition[] {
+  return node.children ?? node.subRequirements?.map((sub) => ({ ...sub, badgeId: node.badgeId, version: node.version, kind: 'response' as const, sortOrder: node.sortOrder })) ?? [];
 }
 
-export function getRequirementState(
-  req: RequirementDefinition,
-  doc?: RequirementResponseDoc
-): ItemCompletionState {
-  const data = doc?.responseData;
-  if (req.responseType !== 'multi_part') {
-    return evaluateLeafCompletion(req.responseType, data);
+export function evaluateRequirementNode(node: RequirementDefinition, responses: Record<string, RequirementResponseDoc>): NodeProgress {
+  const data = responses[node.id]?.responseData; const children = childrenFor(node);
+  if (node.kind === 'informational') return { requiredUnits: 0, readyUnits: 0, state: 'not_started' };
+  if (node.kind === 'choice_group' || node.choiceRule) {
+    const selected = new Set(data?.selectedIds ?? []); const alternatives = children.filter((child) => selected.has(child.id));
+    const required = node.choiceRule?.requiredCount ?? 1;
+    const ready = Math.min(required, alternatives.reduce((sum, child) => sum + evaluateRequirementNode(child, responses[child.id] ? responses : { ...responses, [child.id]: { requirementId: child.id, responseData: data?.parts?.[child.id] ?? {} } }).readyUnits, 0));
+    return { requiredUnits: required, readyUnits: ready, selectedUnits: alternatives.length, state: ready >= required ? 'ready_for_review' : alternatives.length ? 'in_progress' : 'not_started' };
   }
-
-  const parts = req.subRequirements ?? [];
-  if (parts.length === 0) return 'not_started';
-
-  const states = parts.map((sub) =>
-    evaluateLeafCompletion(sub.responseType, data?.parts?.[sub.id])
-  );
-
-  if (states.every((s) => s === 'completed')) return 'completed';
-  if (states.some((s) => s !== 'not_started')) return 'in_progress';
-  return 'not_started';
+  if (children.length || node.kind === 'group') {
+    const childProgress = children.map((child) => evaluateRequirementNode(child, responses[child.id] ? responses : { ...responses, [child.id]: { requirementId: child.id, responseData: data?.parts?.[child.id] ?? {} } }));
+    const required = childProgress.reduce((sum, p) => sum + p.requiredUnits, 0); const ready = childProgress.reduce((sum, p) => sum + p.readyUnits, 0);
+    return { requiredUnits: required, readyUnits: ready, state: ready === 0 ? 'not_started' : ready >= required ? 'ready_for_review' : 'in_progress' };
+  }
+  const state = node.responseType === 'multi_part'
+    ? (children.length ? 'in_progress' : 'not_started')
+    : evaluateLeafCompletion(node.responseType ?? 'long_text', data, node.validation?.manualReadyAllowed !== false);
+  return { requiredUnits: 1, readyUnits: state === 'ready_for_review' ? 1 : 0, state };
 }
 
-export function calculateEnrollmentProgress(
-  requirements: RequirementDefinition[],
-  responses: Record<string, RequirementResponseDoc>
-): ProgressSummary {
-  let completed = 0;
-  let total = 0;
-
-  for (const req of requirements) {
-    const data = responses[req.id]?.responseData;
-    if (req.responseType === 'multi_part' && req.subRequirements?.length) {
-      for (const sub of req.subRequirements) {
-        total += 1;
-        if (evaluateLeafCompletion(sub.responseType, data?.parts?.[sub.id]) === 'completed') {
-          completed += 1;
-        }
-      }
-    } else if (req.responseType !== 'multi_part') {
-      total += 1;
-      if (evaluateLeafCompletion(req.responseType, data) === 'completed') {
-        completed += 1;
-      }
-    }
-  }
-
-  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
-  return { completed, total, percentage };
+export function calculateEnrollmentProgress(requirements: RequirementDefinition[], responses: Record<string, RequirementResponseDoc>) {
+  const nodes = requirements.map((r) => evaluateRequirementNode(r, responses));
+  const total = nodes.reduce((sum, p) => sum + p.requiredUnits, 0); const ready = nodes.reduce((sum, p) => sum + p.readyUnits, 0);
+  return { total, completed: ready, ready, percentage: total ? Math.round((ready / total) * 100) : 0, state: ready === 0 ? 'not_started' : ready >= total ? 'ready_for_review' : 'in_progress' as ItemCompletionState };
 }
 
-export function formatFirestoreTimestamp(ts: unknown): string | null {
-  if (!ts || typeof ts !== 'object') return null;
-  const maybeTimestamp = ts as { toDate?: () => Date };
-  if (typeof maybeTimestamp.toDate === 'function') {
-    return maybeTimestamp.toDate().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  }
-  return null;
+export function calculateMoneyWeekTotals(week: MoneyWeek) {
+  const sum = (items: { amount: number }[]) => items.reduce((total, item) => total + (Number(item.amount) || 0), 0);
+  const expectedIncome = sum(week.expectedIncome), actualIncome = sum(week.actualIncome), expectedExpenses = sum(week.expectedExpenses), actualExpenses = sum(week.actualExpenses), expectedSavings = sum(week.expectedSavings), actualSavings = sum(week.actualSavings);
+  return { expectedIncome, actualIncome, expectedExpenses, actualExpenses, expectedSavings, actualSavings, difference: actualIncome - actualExpenses - actualSavings };
+}
+
+export function toggleChoiceSelection(selectedIds: string[], id: string, maximumSelections?: number): string[] {
+  if (selectedIds.includes(id)) return selectedIds.filter((selected) => selected !== id);
+  if (maximumSelections !== undefined && selectedIds.length >= maximumSelections) return selectedIds;
+  return [...selectedIds, id];
+}
+
+export function formatFirestoreTimestamp(value: unknown): string {
+  if (!value) return '';
+  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate?: () => Date }).toDate === 'function') return (value as { toDate: () => Date }).toDate().toLocaleDateString();
+  return value instanceof Date ? value.toLocaleDateString() : String(value);
+}
+
+/** Legacy page helper retained while the workspace is incrementally refactored. */
+export function getRequirementState(node: RequirementDefinition, response?: RequirementResponseDoc): 'not_started' | 'in_progress' | 'completed' {
+  const result = evaluateRequirementNode(node, response ? { [node.id]: response } : {});
+  return result.readyUnits >= result.requiredUnits && result.requiredUnits > 0 ? 'completed' : result.state === 'not_started' ? 'not_started' : 'in_progress';
 }

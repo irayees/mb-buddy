@@ -12,6 +12,25 @@ export type ResponseType =
   | 'multi_part'
   | 'acknowledgement';
 
+export type RequirementKind = 'response' | 'group' | 'choice_group' | 'informational';
+
+export interface ChoiceRule {
+  requiredCount: number;
+  maximumSelections?: number;
+}
+
+export interface ValidationDefinition {
+  minLength?: number;
+  minRows?: number;
+  requiredFields?: string[];
+  manualReadyAllowed?: boolean;
+}
+
+export interface PdfPresentationDefinition {
+  renderer?: 'text' | 'structured_text' | 'choice_group' | 'comparison_table' | 'money_13_week' | 'weekly_schedule' | 'project_plan' | 'image_evidence' | 'generic_table';
+  landscape?: boolean;
+}
+
 export interface FieldDefinition {
   key: string;
   label: string;
@@ -53,6 +72,13 @@ export interface RequirementDefinition {
   resourceRefs?: ResourceReference[];
   helperPrompt?: string;
   sortOrder: number;
+  kind?: RequirementKind;
+  children?: RequirementDefinition[];
+  choiceRule?: ChoiceRule;
+  validation?: ValidationDefinition;
+  pdf?: PdfPresentationDefinition;
+  /** True once the Scout explicitly marks meaningful written work ready for a counselor. */
+  readyForCounselor?: boolean;
 }
 
 export interface BadgeVersion {
@@ -133,6 +159,28 @@ export interface StructuredResponseValue {
   tableRows?: TableRowEntry[];
   attachments?: AttachmentMetadata[];
   parts?: Record<string, StructuredResponseValue>;
+  selectedIds?: string[];
+  readyForCounselor?: boolean;
+  moneyWeeks?: MoneyWeek[];
+}
+
+export interface MoneyLineItem {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export interface MoneyWeek {
+  weekNumber: number;
+  startDate?: string;
+  endDate?: string;
+  expectedIncome: MoneyLineItem[];
+  expectedExpenses: MoneyLineItem[];
+  expectedSavings: MoneyLineItem[];
+  actualIncome: MoneyLineItem[];
+  actualExpenses: MoneyLineItem[];
+  actualSavings: MoneyLineItem[];
+  notes?: string;
 }
 
 export interface RequirementResponseDoc {

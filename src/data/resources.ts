@@ -3,18 +3,6 @@ import { BADGE_LIST } from './badges';
 
 export const GLOBAL_SCOUTING_RESOURCES: LearningResource[] = [
   {
-    id: 'scouting-all-merit-badges',
-    badgeId: 'general',
-    title: 'Scouting America — Complete A–Z Merit Badge Directory',
-    category: 'resource',
-    type: 'official_guide',
-    description:
-      'Official Scouting.org directory containing current requirements, downloadable pamphlet links, and requirement-by-requirement study resources for every merit badge.',
-    url: 'https://www.scouting.org/skills/merit-badges/all/',
-    source: 'Scouting.org',
-    lastVerified: '2026-12-01',
-  },
-  {
     id: 'scouting-guide-to-advancement',
     badgeId: 'general',
     title: 'Guide to Advancement — Section 7.0.0.0 (The Merit Badge Program)',

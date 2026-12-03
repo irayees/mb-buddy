@@ -37,6 +37,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+        <div className="mt-auto flex gap-3 px-2 text-xs text-slate-500"><NavLink to="/privacy" className="hover:text-slate-900">Privacy</NavLink><NavLink to="/terms" className="hover:text-slate-900">Terms</NavLink></div>
       </aside>
 
       <main className="flex-1 md:pl-60 pb-24 md:pb-10">

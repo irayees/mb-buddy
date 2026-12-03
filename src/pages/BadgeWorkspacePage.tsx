@@ -98,6 +98,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           return;
         }
         setEnrollment(enr);
+        const savedIndex = Number(localStorage.getItem(`mb-buddy:last-requirement:${enr.id}`));
+        if (Number.isInteger(savedIndex) && savedIndex >= 0) setActiveIndex(savedIndex);
         setCName(enr.counselor?.name ?? '');
         setCEmail(enr.counselor?.email ?? '');
         setCPhone(enr.counselor?.phone ?? '');
@@ -125,6 +127,10 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     };
   }, [user, enrollmentId]);
 
+  useEffect(() => {
+    if (enrollment && activeIndex !== null) localStorage.setItem(`mb-buddy:last-requirement:${enrollment.id}`, String(activeIndex));
+  }, [enrollment, activeIndex]);
+
   const badge = enrollment ? BADGE_CATALOG[enrollment.badgeId] : undefined;
   const version = badge && enrollment ? badge.versions[enrollment.requirementVersion] : undefined;
   const requirements: RequirementDefinition[] = version?.requirements ?? [];
@@ -147,7 +153,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       (req) => getRequirementState(req, responses[req.id]) !== 'completed'
     ).length;
 
-    if (remainingReqs === 0) return 'All workbook responses filled — ready for counselor review!';
+    if (remainingReqs === 0) return 'All workbook entries are ready for counselor review.';
     if (daysLeft < 0) return `Target date passed (${Math.abs(daysLeft)}d ago) • ${remainingReqs} requirements left`;
     if (daysLeft === 0) return `Target date is today • ${remainingReqs} requirements remaining`;
     if (daysLeft <= 14) {
@@ -546,7 +552,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Version {enrollment.requirementVersion} • {progress.completed} of {progress.total}{' '}
-              items filled ({progress.percentage}%)
+              ready for counselor ({progress.percentage}%)
               {lastUpdatedStr ? ` • Updated ${lastUpdatedStr}` : ''}
             </p>
             <div className="mt-2.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
@@ -685,9 +691,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
               },
               {
                 id: 'completed',
-                label: `Filled (${
-                  requirements.filter((r) => getRequirementState(r, responses[r.id]) === 'completed').length
-                })`,
+                label: `Ready (${requirements.filter((r) => getRequirementState(r, responses[r.id]) === 'completed').length})`,
               },
             ] as { id: ReqFilter; label: string }[]
           ).map((tab) => (
@@ -708,7 +712,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       </div>
 
       <p className="text-xs text-slate-500 px-1">
-        “Response complete” indicates you have entered your workbook responses. Under the Scouting America Guide to Advancement, official requirement sign-off is determined solely by your Merit Badge Counselor.
+        “Ready for counselor” means you have prepared your workbook entry. It does not mean the requirement is approved or officially completed.
       </p>
 
       <div className="space-y-2.5">
@@ -721,7 +725,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           >
             <div className="mt-0.5 shrink-0">
               {state === 'completed' ? (
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-label="Response complete" />
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-label="Ready for counselor" />
               ) : state === 'in_progress' ? (
                 <CircleDot className="h-5 w-5 text-amber-500" aria-label="In progress" />
               ) : (
@@ -736,7 +740,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                 </span>
                 <span className="text-[11px] font-medium text-slate-500 shrink-0">
                   {state === 'completed'
-                    ? 'Response complete'
+                    ? 'Ready for counselor'
                     : state === 'in_progress'
                     ? 'In progress'
                     : 'Not started'}

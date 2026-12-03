@@ -7,7 +7,6 @@ import { useAuth } from '../hooks/useAuth';
 import {
   deleteEnrollment,
   listUserEnrollments,
-  seedDemoPersonalManagement,
 } from '../services/enrollmentService';
 import { BadgeEnrollment, RequirementResponseDoc } from '../types/badge';
 import { ScoutProfile } from '../types/user';
@@ -29,7 +28,6 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
     Record<string, Record<string, RequirementResponseDoc>>
   >({});
   const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -62,17 +60,6 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
   useEffect(() => {
     loadData();
   }, [user]);
-
-  const handleSeedDemo = async () => {
-    if (!user) return;
-    setSeeding(true);
-    try {
-      await seedDemoPersonalManagement(user.uid);
-      await loadData();
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const handleConfirmDelete = async () => {
     if (!user || !deleteTarget) return;
@@ -118,7 +105,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
           <div className="space-y-1">
             <h2 className="text-base font-bold text-slate-900">No merit badges started yet</h2>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Choose from all 141 Scouting America merit badges to organize notes, logs, budgets, and export a clean PDF workbook for your counselor.
+              Work through three focused merit badges with guided responses and a counselor-ready workbook.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
@@ -126,16 +113,8 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
               to="/badges/start"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
             >
-              <Plus className="h-4 w-4" /> Browse All 141 Merit Badges
+              <Plus className="h-4 w-4" /> Start a Merit Badge
             </Link>
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedDemo}
-              className="w-full sm:w-auto rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              {seeding ? 'Loading Sample…' : 'Load Sample Personal Management Workbook'}
-            </button>
           </div>
         </div>
       ) : (
@@ -170,7 +149,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 truncate">
-                      {progress.completed} of {progress.total} filled
+                      {progress.completed} of {progress.total} ready for counselor
                       {enr.counselor?.hasCounselor && enr.counselor.name
                         ? ` • Counselor: ${enr.counselor.name}`
                         : ''}

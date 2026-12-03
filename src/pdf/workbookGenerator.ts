@@ -11,6 +11,7 @@ import {
   StructuredResponseValue,
 } from '../types/badge';
 import { ScoutProfile } from '../types/user';
+import { calculateMoneyWeekTotals } from '../utils/progress';
 
 interface GenerateWorkbookInput {
   profile: ScoutProfile;
@@ -18,6 +19,7 @@ interface GenerateWorkbookInput {
   badge: BadgeDefinition;
   version: BadgeVersion;
   responses: Record<string, RequirementResponseDoc>;
+  download?: boolean;
 }
 
 async function fetchImageAsDataUrl(
@@ -49,7 +51,7 @@ async function fetchImageAsDataUrl(
   }
 }
 
-function formatCurrency(val?: number): string {
+export function formatCurrency(val?: number): string {
   const num = Number(val ?? 0);
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(num);
 }
@@ -63,10 +65,11 @@ export function buildWorkbookFilename(badgeName: string, profile: ScoutProfile):
   return `${safeBadge}_${safeName || 'Scout'}_${dateStr}.pdf`;
 }
 
-export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<void> {
+export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise<{ pageCount: number; filename: string }> {
   const { profile, enrollment, badge, version, responses } = input;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
+  const needsLandscape = version.requirements.some((req) => req.pdf?.landscape || req.children?.some((child) => child.pdf?.landscape));
+  const doc = new jsPDF({ orientation: needsLandscape ? 'landscape' : 'portrait', unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 48;
@@ -290,6 +293,35 @@ export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise
     const val = params.value;
 
     if (params.responseType === 'budget') {
+      const weeks = val?.moneyWeeks ?? [];
+      if (weeks.length > 0) {
+        const totals = weeks.reduce((acc, week) => {
+          const next = calculateMoneyWeekTotals(week);
+          return {
+            expectedIncome: acc.expectedIncome + next.expectedIncome,
+            actualIncome: acc.actualIncome + next.actualIncome,
+            expectedExpenses: acc.expectedExpenses + next.expectedExpenses,
+            actualExpenses: acc.actualExpenses + next.actualExpenses,
+            expectedSavings: acc.expectedSavings + next.expectedSavings,
+            actualSavings: acc.actualSavings + next.actualSavings,
+            difference: acc.difference + next.difference,
+          };
+        }, { expectedIncome: 0, actualIncome: 0, expectedExpenses: 0, actualExpenses: 0, expectedSavings: 0, actualSavings: 0, difference: 0 });
+        writeWrappedText(`13-WEEK SUMMARY  •  ${weeks.length} of 13 weeks entered`, { fontSize: 10, bold: true, color: [15, 118, 110] });
+        autoTable(doc, {
+          startY: cursorY,
+          margin: { left: margin, right: margin },
+          theme: 'striped',
+          headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5 },
+          bodyStyles: { fontSize: 8.5, textColor: [30, 41, 59] },
+          head: [['Week', 'Expected income', 'Actual income', 'Expected expenses', 'Actual expenses', 'Expected savings', 'Actual savings', 'Difference']],
+          body: weeks.map((week) => { const t = calculateMoneyWeekTotals(week); return [String(week.weekNumber), formatCurrency(t.expectedIncome), formatCurrency(t.actualIncome), formatCurrency(t.expectedExpenses), formatCurrency(t.actualExpenses), formatCurrency(t.expectedSavings), formatCurrency(t.actualSavings), `${t.difference >= 0 ? '+' : ''}${formatCurrency(t.difference)}`]; }),
+          foot: [['TOTAL', formatCurrency(totals.expectedIncome), formatCurrency(totals.actualIncome), formatCurrency(totals.expectedExpenses), formatCurrency(totals.actualExpenses), formatCurrency(totals.expectedSavings), formatCurrency(totals.actualSavings), `${totals.difference >= 0 ? '+' : ''}${formatCurrency(totals.difference)}`]],
+          didDrawPage: () => { cursorY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY) + 12; },
+        });
+        cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12;
+        return;
+      }
       const entries = val?.budgetEntries ?? [];
       if (entries.length === 0) {
         writeWrappedText('Response not provided.', { fontSize: 10, color: [100, 116, 139] });
@@ -412,7 +444,28 @@ export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise
       writeWrappedText(req.officialText, { fontSize: 9.5, color: [71, 85, 105] });
       cursorY += 4;
 
-      for (const sub of req.subRequirements) {
+      const selectedIds = new Set(docResp?.selectedIds ?? []);
+      const renderableSubs = req.kind === 'choice_group' || req.choiceRule
+        ? req.subRequirements.filter((sub) => selectedIds.has(sub.id))
+        : req.subRequirements;
+      if ((req.kind === 'choice_group' || req.choiceRule) && req.choiceRule) {
+        writeWrappedText(`Selected: ${selectedIds.size} of ${req.choiceRule.requiredCount}`, { fontSize: 9.5, bold: true, color: [15, 118, 110] });
+      }
+      for (const sub of renderableSubs) {
+        const nestedGroup = sub as unknown as RequirementDefinition;
+        if (nestedGroup.responseType === 'multi_part' && nestedGroup.subRequirements?.length) {
+          writeWrappedText(`Requirement ${sub.number} — ${sub.officialText}`, { fontSize: 9.5, bold: true, color: [51, 65, 85] });
+          for (const nested of nestedGroup.subRequirements) {
+            await renderLeafBlock({
+              label: `Requirement ${nested.number}${nested.title ? ` — ${nested.title}` : ''}`,
+              officialText: nested.officialText,
+              responseType: nested.responseType,
+              value: docResp?.parts?.[sub.id]?.parts?.[nested.id] ?? docResp?.parts?.[nested.id],
+              fields: nested.fields,
+            });
+          }
+          continue;
+        }
         await renderLeafBlock({
           label: `Requirement ${sub.number}${sub.title ? ` — ${sub.title}` : ''}`,
           officialText: sub.officialText,
@@ -448,5 +501,7 @@ export async function generateWorkbookPdf(input: GenerateWorkbookInput): Promise
     });
   }
 
-  doc.save(buildWorkbookFilename(badge.name, profile));
+  const filename = buildWorkbookFilename(badge.name, profile);
+  if (input.download !== false) doc.save(filename);
+  return { pageCount: doc.getNumberOfPages(), filename };
 }

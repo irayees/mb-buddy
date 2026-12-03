@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Award, Calendar, ExternalLink, Search, ShieldAlert } from 'lucide-react';
-import { BADGE_CATEGORIES, BADGE_LIST } from '../data/badges';
+import { ArrowLeft, Award, Calendar, ExternalLink, ShieldAlert } from 'lucide-react';
+import { BADGE_LIST } from '../data/badges';
 import { useAuth } from '../hooks/useAuth';
 import { createEnrollment } from '../services/enrollmentService';
 import { BadgeDefinition } from '../types/badge';
@@ -13,8 +13,6 @@ export function StartBadgePage() {
 
   const [step, setStep] = useState<'pick' | 'detail'>('pick');
   const [selectedBadge, setSelectedBadge] = useState<BadgeDefinition | null>(null);
-  const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const [hasCounselor, setHasCounselor] = useState(false);
   const [cName, setCName] = useState('');
@@ -23,25 +21,7 @@ export function StartBadgePage() {
   const [targetDate, setTargetDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const filteredBadges = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return BADGE_LIST.filter((badge) => {
-      if (selectedCategory === 'Eagle Required' && !badge.isEagleRequired) return false;
-      if (
-        selectedCategory !== 'All' &&
-        selectedCategory !== 'Eagle Required' &&
-        badge.category !== selectedCategory
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        badge.name.toLowerCase().includes(q) ||
-        badge.description.toLowerCase().includes(q) ||
-        (badge.category ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [search, selectedCategory]);
+  const filteredBadges = BADGE_LIST;
 
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +57,7 @@ export function StartBadgePage() {
             onClick={() => setStep('pick')}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
           >
-            <ArrowLeft className="h-4 w-4" /> All Merit Badges
+            <ArrowLeft className="h-4 w-4" /> Supported Badges
           </button>
         ) : (
           <Link
@@ -93,61 +73,14 @@ export function StartBadgePage() {
         <>
           <header>
             <h1 className="text-2xl font-bold text-slate-900">Start a Merit Badge</h1>
-            <p className="text-sm text-slate-600 mt-1">
-              Browse all {BADGE_LIST.length} Scouting America merit badges—filter by Eagle Required, category, or search by keyword.
-            </p>
+            <p className="text-sm text-slate-600 mt-1">Choose one of the three focused MB Buddy workbooks.</p>
           </header>
 
-          <div className="space-y-3">
-            <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search any merit badge (e.g., Camping, First Aid, Robotics, Cooking)..."
-                className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-4 py-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {BADGE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                    selectedCategory === cat
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="text-xs font-medium text-slate-500">
-            Showing {filteredBadges.length} of {BADGE_LIST.length} merit badges
+            Showing all {filteredBadges.length} supported merit badges
           </div>
 
-          {filteredBadges.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-2">
-              <p className="text-sm font-semibold text-slate-800">No merit badges matched "{search}"</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setSelectedCategory('All');
-                }}
-                className="text-xs font-semibold text-emerald-700 underline"
-              >
-                Reset search & filters
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
               {filteredBadges.map((badge) => (
                 <button
                   key={badge.id}
@@ -175,8 +108,7 @@ export function StartBadgePage() {
                   <div className="mt-1 text-[11px] text-slate-500">{badge.category}</div>
                 </button>
               ))}
-            </div>
-          )}
+          </div>
         </>
       )}
 

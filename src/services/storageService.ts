@@ -98,7 +98,10 @@ export async function uploadRequirementAttachment(params: {
   });
 }
 
-export async function deleteRequirementAttachment(_storagePath: string): Promise<void> {
+export async function unlinkFromWorkbook(_storagePath: string): Promise<void> {
   // Unsigned client uploads are unlinked from Firestore metadata on removal
   return Promise.resolve();
 }
+
+/** Backward-compatible name for existing response components. This only unlinks workbook metadata. */
+export const deleteRequirementAttachment = unlinkFromWorkbook;

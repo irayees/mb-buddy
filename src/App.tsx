@@ -10,6 +10,7 @@ import { BadgeWorkspacePage } from './pages/BadgeWorkspacePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { LegalPage } from './pages/LegalPage';
 
 function AuthenticatedRoutes() {
   const { user, loading: authLoading } = useAuth();
@@ -40,6 +41,8 @@ function AuthenticatedRoutes() {
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/resources" element={<ResourcesPage />} />
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
+      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+      <Route path="/terms" element={<LegalPage kind="terms" />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
