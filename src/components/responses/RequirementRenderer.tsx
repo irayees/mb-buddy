@@ -1,3 +1,5 @@
+import { ExternalLink, FileText, Globe, Video } from "lucide-react";
+import { parseResourceLink } from "../../utils/urlDisplay";
 import {
   FieldDefinition,
   RequirementDefinition,
@@ -148,6 +150,30 @@ export function RequirementRenderer({
                 Part {sub.number}
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">{sub.officialText}</p>
+              {sub.resourceRefs && sub.resourceRefs.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {sub.resourceRefs.map((ref) => {
+                    if (!ref.url) return null;
+                    const parsed = parseResourceLink(ref.title, ref.url, ref.resourceType);
+                    const Icon = parsed.kind === "video" ? Video : parsed.kind === "pdf" ? FileText : Globe;
+                    return (
+                      <a
+                        key={ref.resourceId}
+                        href={ref.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={parsed.actionLabel}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-emerald-500 hover:bg-emerald-50 transition"
+                      >
+                        <Icon className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                        <span className="font-semibold text-emerald-900">{parsed.cleanTitle}</span>
+                        <span className="text-[11px] text-slate-500">({parsed.domain})</span>
+                        <ExternalLink className="h-3 w-3 text-slate-400 shrink-0" />
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
               <LeafInput
                 uid={uid}
                 enrollmentId={enrollmentId}
