@@ -23,10 +23,25 @@ export interface FieldDefinition {
 
 export interface ResourceReference {
   resourceId: string;
+  title?: string;
+  resourceType?: 'video' | 'website' | 'pdf';
   section?: string;
   pageReference?: string;
   note?: string;
   url?: string;
+}
+
+export interface SheetPreset {
+  label: string;
+  targetPartId?: string;
+  mode: 'table' | 'budget';
+  rows?: Record<string, string | number>[];
+  budgetRows?: {
+    category: string;
+    description: string;
+    plannedAmount: number;
+    actualAmount: number;
+  }[];
 }
 
 export interface SubRequirementDefinition {
@@ -51,6 +66,7 @@ export interface RequirementDefinition {
   subRequirements?: SubRequirementDefinition[];
   fields?: FieldDefinition[];
   resourceRefs?: ResourceReference[];
+  sheetPresets?: SheetPreset[];
   helperPrompt?: string;
   sortOrder: number;
 }
@@ -75,6 +91,9 @@ export interface BadgeDefinition {
   category?: string;
   safetyNotice?: string;
   officialPageUrl?: string;
+  digitalResourceGuideUrl?: string;
+  pamphletPdfUrl?: string;
+  scoutShopUrl?: string;
   activeVersion: string;
   versions: Record<string, BadgeVersion>;
 }
@@ -148,6 +167,7 @@ export interface LearningResource {
   title: string;
   category: 'library' | 'resource';
   type: 'pamphlet_placeholder' | 'official_guide' | 'worksheet' | 'calculator' | 'article';
+  resourceType?: 'video' | 'website' | 'pdf';
   description: string;
   url?: string;
   section?: string;
