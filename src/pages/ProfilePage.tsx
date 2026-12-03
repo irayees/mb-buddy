@@ -89,7 +89,7 @@ export function ProfilePage({
         </label>
 
         <label className="block text-sm font-medium text-slate-700">
-          Scouting America Member ID <span className="text-slate-400 font-normal">(optional)</span>
+           Member ID <span className="text-slate-400 font-normal">(optional)</span>
           <input
             type="text"
             value={memberId}
@@ -116,7 +116,7 @@ export function ProfilePage({
             Guide to Advancement, Youth Protection & Legal Policies
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            This app follows Scouting America&apos;s Guide to Advancement (Section 7.0.0.0) and Youth Protection two-adult communication standards. Only your registered Merit Badge Counselor may test and sign off on official requirements.
+            This app follows &apos;s Guide to Advancement (Section 7.0.0.0) and Youth Protection two-adult communication standards. Only your registered Merit Badge Counselor may test and sign off on official requirements.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ export function ProfilePage({
 
         <div className="flex items-center justify-between border-t border-slate-100 pt-3">
           <div className="text-xs text-slate-500">
-            Merit Badge Workbook v1.1.0 • Independent Scout utility (not affiliated with Scouting America)
+            Merit Badge Workbook v1.1.0 • Independent Scout utility (not affiliated with )
           </div>
           <button
             type="button"

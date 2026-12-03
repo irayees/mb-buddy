@@ -28,7 +28,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
                   : 'Privacy Policy & Youth Safety'}
               </h2>
               <p className="text-xs text-slate-500">
-                Effective December 2026 • Aligned with Scouting America Guide to Advancement & Youth Protection
+                Effective December 2026 • Aligned with  Guide to Advancement & Youth Protection
               </p>
             </div>
           </div>
@@ -49,7 +49,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
               <p>
                 Merit Badge Workbook is an independent digital organizer built to help Scouts prepare notes, logs,
                 budgets, and evidence workbooks. It is not officially affiliated with, endorsed by, or a substitute for
-                Scouting America (scouting.org), Scoutbook Plus, or official Merit Badge Pamphlets.
+                 (scouting.org), Scoutbook Plus, or official Merit Badge Pamphlets.
               </p>
             </section>
 
@@ -69,7 +69,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
                   Counselor may test, evaluate, and sign off on requirements ("no more, no less" than stated).
                 </li>
                 <li>
-                  <strong>Requirement Versioning (Topic 7.0.4.3):</strong> Under Scouting America policy, a Scout who
+                  <strong>Requirement Versioning (Topic 7.0.4.3):</strong> Under  policy, a Scout who
                   has already started working on a merit badge may continue under the requirement version in effect when
                   they began, or elect to adopt updated requirements with counselor agreement.
                 </li>
@@ -86,7 +86,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
                 3. Youth Protection & Two-Adult Leadership Compliance
               </h3>
               <p>
-                All interactions with Merit Badge Counselors must follow Scouting America&apos;s Barriers to Abuse and
+                All interactions with Merit Badge Counselors must follow &apos;s Barriers to Abuse and
                 Youth Protection policies. No one-on-one private digital communications between an adult counselor and a
                 youth Scout are permitted—a parent, guardian, or second registered adult leader must always be copied
                 when sharing exported workbooks or scheduling sessions.
@@ -121,7 +121,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
               <ul className="list-disc pl-5 space-y-1">
                 <li>
                   <strong>Account & Profile Information:</strong> Email address, display name, troop number, optional
-                  council name, and optional Scouting America Member ID used solely to populate your workbook header.
+                  council name, and optional  Member ID used solely to populate your workbook header.
                 </li>
                 <li>
                   <strong>Workbook & Counselor Entries:</strong> Merit badge selections, target dates, counselor contact

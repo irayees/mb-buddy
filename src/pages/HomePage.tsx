@@ -118,7 +118,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
           <div className="space-y-1">
             <h2 className="text-base font-bold text-slate-900">No merit badges started yet</h2>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Choose from all 141 Scouting America merit badges to organize notes, logs, budgets, and export a clean PDF workbook for your counselor.
+              Choose from all 141  merit badges to organize notes, logs, budgets, and export a clean PDF workbook for your counselor.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">

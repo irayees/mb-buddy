@@ -94,7 +94,7 @@ export function StartBadgePage() {
           <header>
             <h1 className="text-2xl font-bold text-slate-900">Start a Merit Badge</h1>
             <p className="text-sm text-slate-600 mt-1">
-              Browse all {BADGE_LIST.length} Scouting America merit badges—filter by Eagle Required, category, or search by keyword.
+              Browse all {BADGE_LIST.length}  merit badges—filter by Eagle Required, category, or search by keyword.
             </p>
           </header>
 

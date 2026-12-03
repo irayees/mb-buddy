@@ -15,7 +15,7 @@ export const LEARNING_RESOURCES: LearningResource[] = BADGE_LIST.flatMap((badge)
       category: 'library',
       type: 'pamphlet_placeholder',
       resourceType: 'pdf',
-      description: `Official downloadable Scouting America ${badge.name} Merit Badge Pamphlet PDF.`,
+      description: `Official downloadable ${badge.name} Merit Badge Pamphlet PDF.`,
       url: badge.pamphletPdfUrl,
       source: 'scouting.org',
       lastVerified: '2026-12-01',
