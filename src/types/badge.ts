@@ -105,6 +105,8 @@ export interface BadgeEnrollment {
   startedAt?: unknown;
   updatedAt?: unknown;
   status: 'active' | 'workbook_complete';
+  shareId?: string;
+  shareEnabled?: boolean;
 }
 
 export interface AttachmentMetadata {
