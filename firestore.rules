@@ -34,5 +34,11 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow write: if false;
     }
-  }
+  
+    match /sharedWorkbooks/{shareId} {
+      allow read: if resource == null || resource.data.active == true;
+      allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+    }
+}
 }

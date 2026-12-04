@@ -1,3 +1,4 @@
+import { SharedWorkbookPage } from './pages/SharedWorkbookPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useProfile } from './hooks/useProfile';
@@ -23,6 +24,9 @@ function AuthenticatedRoutes() {
     );
   }
 
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/share/')) {
+    return <SharedWorkbookPage />;
+  }
   if (!user) {
     return <AuthPage />;
   }
@@ -33,6 +37,7 @@ function AuthenticatedRoutes() {
 
   return (
     <Routes>
+        <Route path="/share/:shareId" element={<SharedWorkbookPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage profile={profile} />} />
         <Route path="/badges/start" element={<StartBadgePage />} />
