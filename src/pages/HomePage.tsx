@@ -118,7 +118,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
           <div className="space-y-1">
             <h2 className="text-base font-bold text-slate-900">No merit badges started yet</h2>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Choose from all 141  merit badges to organize notes, logs, budgets, and export a clean PDF workbook for your counselor.
+              Choose from available merit badges to organize notes, logs, budgets, and export a clean PDF workbook for your counselor.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
@@ -126,7 +126,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
               to="/badges/start"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
             >
-              <Plus className="h-4 w-4" /> Browse All 141 Merit Badges
+              <Plus className="h-4 w-4" /> Browse available merit badges
             </Link>
             <button
               type="button"
