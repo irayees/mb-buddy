@@ -159,9 +159,9 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   }, [user, routeBadgeKey]);
 
   useEffect(() => {
-    if (!user || !enrollment?.shareEnabled || !enrollment.shareId) return;
+    if (!user || !enrollment?.shareEnabled || !enrollment?.shareId) return;
     syncSharedWorkbook({
-      shareId: enrollment.shareId,
+      shareId: enrollment?.shareId,
       uid: user.uid,
       enrollment,
       profile,
@@ -322,14 +322,14 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
   const shareUrl =
     enrollment?.shareEnabled && enrollment?.shareId
-      ? `${window.location.origin}/share/${enrollment.shareId}`
+      ? `${window.location.origin}/share/${enrollment?.shareId}`
       : '';
 
   const handleOpenShare = async () => {
     if (!user || !enrollment) return;
     setShareModalOpen(true);
     setCopiedShareLink(false);
-    if (!enrollment.shareEnabled || !enrollment.shareId) {
+    if (!enrollment?.shareEnabled || !enrollment?.shareId) {
       setShareBusy(true);
       try {
         const sid = await enableWorkbookShare({
@@ -359,7 +359,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       await disableWorkbookShare({
         uid: user.uid,
         enrollmentId: enrollment.id,
-        shareId: enrollment.shareId,
+        shareId: enrollment?.shareId,
       });
       setEnrollment({ ...enrollment, shareEnabled: false });
       setShareModalOpen(false);
@@ -918,7 +918,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             )}
 
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              {enrollment.shareEnabled ? (
+              {enrollment?.shareEnabled ? (
                 <button
                   type="button"
                   disabled={shareBusy}
