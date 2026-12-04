@@ -31,14 +31,7 @@ import {
 } from 'lucide-react';
 import { BADGE_CATALOG } from '../data/badges';
 import { useAuth } from '../hooks/useAuth';
-import {
-  deleteEnrollment,
-  getEnrollment,
-  logWorkbookExport,
-  resetEnrollmentProgress,
-  updateEnrollmentCounselor,
-  updateEnrollmentTargetDate,
-} from '../services/enrollmentService';
+import { deleteEnrollment, getEnrollment, logWorkbookExport, resetEnrollmentProgress, updateEnrollmentCounselor, updateEnrollmentTargetDate, listUserEnrollments } from '../services/enrollmentService';
 import {
   saveRequirementResponse,
   subscribeToEnrollmentResponses,
@@ -89,11 +82,13 @@ function ResourceBadgeLink({ item }: { item: ResourceReference }) {
 }
 
 export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
-  const { enrollmentId } = useParams<{ enrollmentId: string }>();
+  const params = useParams<{ badgeSlug?: string; enrollmentId?: string; id?: string }>();
+  const routeBadgeKey = params.badgeSlug || params.enrollmentId || params.id;
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [enrollment, setEnrollment] = useState<BadgeEnrollment | null>(null);
+  const enrollmentId = enrollment?.id;
   const [responses, setResponses] = useState<Record<string, RequirementResponseDoc>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -123,13 +118,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   useEffect(() => {
-    if (!user || !enrollmentId) return;
+    if (!user || !routeBadgeKey) return;
     let active = true;
 
     (async () => {
       setLoading(true);
       try {
-        const enr = await getEnrollment(user.uid, enrollmentId);
+        const enr = await (async () => {
+          const all = await listUserEnrollments(user.uid);
+          return all.find((e: BadgeEnrollment) => e.badgeId === routeBadgeKey || e.id === routeBadgeKey) || null;
+        })();
         if (!active) return;
         if (!enr) {
           setError('Merit badge workbook not found.');
@@ -149,7 +147,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
     const unsub = subscribeToEnrollmentResponses(
       user.uid,
-      enrollmentId,
+      enrollmentId!,
       (nextMap) => setResponses(nextMap),
       () => setError('Unable to sync saved responses.')
     );
@@ -158,7 +156,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       active = false;
       unsub();
     };
-  }, [user, enrollmentId]);
+  }, [user, routeBadgeKey]);
 
   useEffect(() => {
     if (!user || !enrollment?.shareEnabled || !enrollment.shareId) return;
@@ -208,7 +206,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         });
       }
     };
-  }, [user, enrollmentId]);
+  }, [user, routeBadgeKey]);
 
   const flushSave = async (reqId: string, valueToSave: StructuredResponseValue) => {
     if (!user || !enrollmentId) return;

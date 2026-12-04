@@ -41,7 +41,7 @@ function AuthenticatedRoutes() {
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage profile={profile} />} />
         <Route path="/badges/start" element={<StartBadgePage />} />
-        <Route path="/badges/:enrollmentId" element={<BadgeWorkspacePage profile={profile} />} />
+        <Route path="/badges/:badgeSlug" element={<BadgeWorkspacePage profile={profile} />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/resources" element={<ResourcesPage />} />
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />

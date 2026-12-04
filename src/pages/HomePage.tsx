@@ -155,7 +155,7 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
                 key={enr.id}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-emerald-500 transition flex items-center gap-3"
               >
-                <Link to={`/badges/${enr.id}`} className="flex items-center gap-4 flex-1 min-w-0">
+                <Link to={`/badges/${enr.badgeId}`} className="flex items-center gap-4 flex-1 min-w-0">
                   <BadgeArtwork
                     src={badge.imageUrl}
                     alt={badge.name}
