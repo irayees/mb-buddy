@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { BADGE_CATALOG } from '../data/badges';
 import { useAuth } from '../hooks/useAuth';
-import { deleteEnrollment, getEnrollment, logWorkbookExport, resetEnrollmentProgress, updateEnrollmentCounselor, updateEnrollmentTargetDate, listUserEnrollments } from '../services/enrollmentService';
+import { deleteEnrollment, getEnrollment, logWorkbookExport, resetEnrollmentProgress, updateEnrollmentCounselor, updateEnrollmentTargetDate, listUserEnrollments, createEnrollment } from '../services/enrollmentService';
 import {
   saveRequirementResponse,
   subscribeToEnrollmentResponses,
@@ -118,6 +118,24 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   useEffect(() => {
+    if (!user || !enrollment?.shareEnabled || !enrollment?.shareId) return;
+    syncSharedWorkbook({
+      shareId: enrollment.shareId,
+      uid: user.uid,
+      enrollment,
+      profile,
+      responses,
+    }).catch(() => {});
+  }, [user, enrollment, profile, responses]);
+
+  useEffect(() => {
+    if (enrollment && routeBadgeKey && routeBadgeKey !== enrollment.badgeId) {
+      navigate(`/badges/${enrollment.badgeId}`, { replace: true });
+    }
+  }, [enrollment, routeBadgeKey, navigate]);
+
+
+  useEffect(() => {
     if (!user || !routeBadgeKey) return;
     let active = true;
 
@@ -126,7 +144,20 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       try {
         const enr = await (async () => {
           const all = await listUserEnrollments(user.uid);
-          return all.find((e: BadgeEnrollment) => e.badgeId === routeBadgeKey || e.id === routeBadgeKey) || null;
+          const found = all.find((e: BadgeEnrollment) => e.badgeId === routeBadgeKey || e.id === routeBadgeKey);
+          if (found) return found;
+          if (BADGE_CATALOG[routeBadgeKey]) {
+            const versions = Object.keys(BADGE_CATALOG[routeBadgeKey].versions || {});
+            const latestVersion = versions[versions.length - 1] || '2025';
+            const newId = await createEnrollment({
+              uid: user.uid,
+              badgeId: routeBadgeKey,
+              requirementVersion: latestVersion,
+              counselor: { hasCounselor: false, name: '' },
+            });
+            return await getEnrollment(user.uid, newId);
+          }
+          return null;
         })();
         if (!active) return;
         if (!enr) {
@@ -156,18 +187,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       active = false;
       unsub();
     };
-  }, [user, routeBadgeKey]);
-
-  useEffect(() => {
-    if (!user || !enrollment?.shareEnabled || !enrollment?.shareId) return;
-    syncSharedWorkbook({
-      shareId: enrollment?.shareId,
-      uid: user.uid,
-      enrollment,
-      profile,
-      responses,
-    }).catch(() => {});
-  }, [user, enrollment, profile, responses]);
+  }, [user, enrollmentId]);
 
   const badge = enrollment ? BADGE_CATALOG[enrollment.badgeId] : undefined;
   const version = badge && enrollment ? badge.versions[enrollment.requirementVersion] : undefined;
