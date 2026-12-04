@@ -1,41 +1,49 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState } from 'react';
-import { Link,
-  useNavigate,
-  useParams } from 'react-router-dom';
-import {
+  AlertTriangle,
   ArrowLeft,
+  Calendar,
+  Check,
   CheckCircle2,
-  Circle,
-  CircleDot,
   ChevronLeft,
   ChevronRight,
+  Circle,
+  CircleDot,
+  Copy,
   Download,
   ExternalLink,
-  Trash2,
-  RotateCcw,
-  UserX,
-  Play,
-  Calendar,
-  Video,
-  Globe,
   FileText,
-  AlertTriangle,
-  Share2,
-  Copy,
-  Check,
+  Globe,
   Lock,
+  Play,
+  RotateCcw,
+  Share2,
+  Trash2,
+  UserX,
+  Video,
 } from 'lucide-react';
 import { BADGE_CATALOG } from '../data/badges';
 import { useAuth } from '../hooks/useAuth';
-import { deleteEnrollment, getEnrollment, logWorkbookExport, resetEnrollmentProgress, updateEnrollmentCounselor, updateEnrollmentTargetDate, listUserEnrollments, createEnrollment } from '../services/enrollmentService';
+import {
+  createEnrollment,
+  deleteEnrollment,
+  getEnrollment,
+  listUserEnrollments,
+  logWorkbookExport,
+  resetEnrollmentProgress,
+  updateEnrollmentCounselor,
+  updateEnrollmentTargetDate,
+} from '../services/enrollmentService';
 import {
   saveRequirementResponse,
   subscribeToEnrollmentResponses,
 } from '../services/responseService';
+import {
+  disableWorkbookShare,
+  enableWorkbookShare,
+  syncSharedWorkbook,
+} from '../services/shareService';
 import {
   BadgeEnrollment,
   RequirementDefinition,
@@ -53,7 +61,6 @@ import { getRequirementCompletionInfo } from '../utils/requirementLogic';
 import { BadgeArtwork } from '../components/BadgeArtwork';
 import { RequirementRenderer } from '../components/responses/RequirementRenderer';
 import { generateWorkbookPdf } from '../pdf/workbookGenerator';
-import { disableWorkbookShare, enableWorkbookShare, syncSharedWorkbook } from '../services/shareService';
 import { parseResourceLink } from '../utils/urlDisplay';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -89,6 +96,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
   const [enrollment, setEnrollment] = useState<BadgeEnrollment | null>(null);
   const enrollmentId = enrollment?.id;
+
   const [responses, setResponses] = useState<Record<string, RequirementResponseDoc>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +121,83 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [pendingNextTarget, setPendingNextTarget] = useState<number | null | undefined>(undefined);
   const [actionBusy, setActionBusy] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
+  // 1. Resolve enrollment by badge slug (e.g. "personal-management") or legacy Firestore ID
+  useEffect(() => {
+    if (!user || !routeBadgeKey) return;
+    let active = true;
+
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const all = await listUserEnrollments(user.uid);
+        let enr =
+          all.find(
+            (e: BadgeEnrollment) => e.badgeId === routeBadgeKey || e.id === routeBadgeKey
+          ) || null;
+
+        if (!enr && BADGE_CATALOG[routeBadgeKey]) {
+          const badgeDef = BADGE_CATALOG[routeBadgeKey];
+          const versions = Object.keys(badgeDef.versions || {});
+          const latestVersion = badgeDef.activeVersion || versions[versions.length - 1] || '2025';
+          const newId = await createEnrollment({
+            uid: user.uid,
+            badgeId: routeBadgeKey,
+            requirementVersion: latestVersion,
+            counselor: { hasCounselor: false, name: '' },
+          });
+          enr = await getEnrollment(user.uid, newId);
+        }
+
+        if (!active) return;
+        if (!enr) {
+          setError('Merit badge workbook not found.');
+          setLoading(false);
+          return;
+        }
+
+        setEnrollment(enr);
+        setCName(enr.counselor?.name ?? '');
+        setCEmail(enr.counselor?.email ?? '');
+        setCPhone(enr.counselor?.phone ?? '');
+      } catch (err) {
+        console.error('Failed to load merit badge workbook:', err);
+        if (active) setError('Could not load merit badge.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [user, routeBadgeKey]);
+
+  // 2. Subscribe to responses ONLY after enrollmentId is resolved
+  useEffect(() => {
+    if (!user || !enrollmentId) return;
+    const unsub = subscribeToEnrollmentResponses(
+      user.uid,
+      enrollmentId,
+      (nextMap) => setResponses(nextMap),
+      () => setError('Unable to sync saved responses.')
+    );
+    return () => unsub();
+  }, [user, enrollmentId]);
+
+  // 3. Normalize legacy /badges/<firestoreId> URLs to /badges/<badgeSlug>
+  useEffect(() => {
+    if (enrollment && routeBadgeKey && routeBadgeKey !== enrollment.badgeId) {
+      navigate(`/badges/${enrollment.badgeId}`, { replace: true });
+    }
+  }, [enrollment, routeBadgeKey, navigate]);
+
+  // 4. Keep live shared link synced whenever responses or enrollment update
   useEffect(() => {
     if (!user || !enrollment?.shareEnabled || !enrollment?.shareId) return;
     syncSharedWorkbook({
@@ -127,67 +208,6 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       responses,
     }).catch(() => {});
   }, [user, enrollment, profile, responses]);
-
-  useEffect(() => {
-    if (enrollment && routeBadgeKey && routeBadgeKey !== enrollment.badgeId) {
-      navigate(`/badges/${enrollment.badgeId}`, { replace: true });
-    }
-  }, [enrollment, routeBadgeKey, navigate]);
-
-
-  useEffect(() => {
-    if (!user || !routeBadgeKey) return;
-    let active = true;
-
-    (async () => {
-      setLoading(true);
-      try {
-        const enr = await (async () => {
-          const all = await listUserEnrollments(user.uid);
-          const found = all.find((e: BadgeEnrollment) => e.badgeId === routeBadgeKey || e.id === routeBadgeKey);
-          if (found) return found;
-          if (BADGE_CATALOG[routeBadgeKey]) {
-            const versions = Object.keys(BADGE_CATALOG[routeBadgeKey].versions || {});
-            const latestVersion = versions[versions.length - 1] || '2025';
-            const newId = await createEnrollment({
-              uid: user.uid,
-              badgeId: routeBadgeKey,
-              requirementVersion: latestVersion,
-              counselor: { hasCounselor: false, name: '' },
-            });
-            return await getEnrollment(user.uid, newId);
-          }
-          return null;
-        })();
-        if (!active) return;
-        if (!enr) {
-          setError('Merit badge workbook not found.');
-          setLoading(false);
-          return;
-        }
-        setEnrollment(enr);
-        setCName(enr.counselor?.name ?? '');
-        setCEmail(enr.counselor?.email ?? '');
-        setCPhone(enr.counselor?.phone ?? '');
-      } catch {
-        if (active) setError('Could not load merit badge.');
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-
-    const unsub = subscribeToEnrollmentResponses(
-      user.uid,
-      enrollmentId!,
-      (nextMap) => setResponses(nextMap),
-      () => setError('Unable to sync saved responses.')
-    );
-
-    return () => {
-      active = false;
-      unsub();
-    };
-  }, [user, enrollmentId]);
 
   const badge = enrollment ? BADGE_CATALOG[enrollment.badgeId] : undefined;
   const version = badge && enrollment ? badge.versions[enrollment.requirementVersion] : undefined;
@@ -226,7 +246,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         });
       }
     };
-  }, [user, routeBadgeKey]);
+  }, [user, enrollmentId]);
 
   const flushSave = async (reqId: string, valueToSave: StructuredResponseValue) => {
     if (!user || !enrollmentId) return;
@@ -327,6 +347,13 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     if (!user || !enrollmentId) return;
     setActionBusy(true);
     try {
+      if (enrollment?.shareId) {
+        await disableWorkbookShare({
+          uid: user.uid,
+          enrollmentId,
+          shareId: enrollment.shareId,
+        }).catch(() => {});
+      }
       await deleteEnrollment(user.uid, enrollmentId);
       navigate('/', { replace: true });
     } finally {
@@ -342,14 +369,14 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
   const shareUrl =
     enrollment?.shareEnabled && enrollment?.shareId
-      ? `${window.location.origin}/share/${enrollment?.shareId}`
+      ? `${window.location.origin}/share/${enrollment.shareId}`
       : '';
 
   const handleOpenShare = async () => {
     if (!user || !enrollment) return;
     setShareModalOpen(true);
     setCopiedShareLink(false);
-    if (!enrollment?.shareEnabled || !enrollment?.shareId) {
+    if (!enrollment.shareEnabled || !enrollment.shareId) {
       setShareBusy(true);
       try {
         const sid = await enableWorkbookShare({
@@ -379,7 +406,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       await disableWorkbookShare({
         uid: user.uid,
         enrollmentId: enrollment.id,
-        shareId: enrollment?.shareId,
+        shareId: enrollment.shareId,
       });
       setEnrollment({ ...enrollment, shareEnabled: false });
       setShareModalOpen(false);
@@ -592,7 +619,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
@@ -600,7 +627,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           <ArrowLeft className="h-4 w-4" /> Home
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {badge.pamphletPdfUrl && (
             <a
               href={badge.pamphletPdfUrl}
@@ -611,6 +638,14 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
               Official Pamphlet (PDF) <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
+          <button
+            type="button"
+            onClick={handleOpenShare}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            {enrollment.shareEnabled ? 'Shared Link' : 'Share'}
+          </button>
         </div>
       </div>
 
@@ -841,6 +876,78 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         </div>
       </div>
 
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900">Share Workbook</h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                <Lock className="h-3 w-3" /> Live • Read-Only
+              </span>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Anyone with this link can view live updates to this workbook. Editing is disabled.
+            </p>
+
+            {shareBusy && !shareUrl ? (
+              <div className="py-3 text-center text-xs text-slate-500">Creating link...</div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={shareUrl}
+                  onFocus={(e) => e.target.select()}
+                  className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyShareUrl}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 shrink-0"
+                >
+                  {copiedShareLink ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              {enrollment.shareEnabled ? (
+                <button
+                  type="button"
+                  disabled={shareBusy}
+                  onClick={handleDisableShare}
+                  className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                >
+                  Turn Off Link
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {confirmAction && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -890,78 +997,6 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
         </div>
       )}
-    {shareModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">Share Workbook</h3>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                <Lock className="h-3 w-3" /> Live • Read-Only
-              </span>
-            </div>
-
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Anyone with this link can view live updates to this workbook. Editing is disabled.
-            </p>
-
-            {shareBusy && !shareUrl ? (
-              <div className="py-3 text-center text-xs text-slate-500">Creating link...</div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={shareUrl}
-                  onFocus={(e) => e.target.select()}
-                  className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopyShareUrl}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 shrink-0"
-                >
-                  {copiedShareLink ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" /> Copy
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              {enrollment?.shareEnabled ? (
-                <button
-                  type="button"
-                  disabled={shareBusy}
-                  onClick={handleDisableShare}
-                  className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
-                >
-                  Turn Off Link
-                </button>
-              ) : (
-                <span />
-              )}
-              <button
-                type="button"
-                onClick={() => setShareModalOpen(false)}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      </div>
+    </div>
   );
 }
