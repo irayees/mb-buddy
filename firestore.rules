@@ -71,5 +71,91 @@ service cloud.firestore {
     match /adminAuditLogs/{logId} {
       allow get, list, create: if isAdmin();
     }
+
+        // Counselor <-> Scout Connections with Two-Deep Leadership (second adult copied on thread)
+    match /counselorConnections/{connectionId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        resource.data.scoutUid == request.auth.uid ||
+        resource.data.counselorUid == request.auth.uid ||
+        (resource.data.coAdultUids is list && request.auth.uid in resource.data.coAdultUids) ||
+        (resource.data.coAdultEmails is list && request.auth.token.email in resource.data.coAdultEmails)
+      );
+
+      allow create: if request.auth != null && (
+        request.resource.data.counselorUid == request.auth.uid ||
+        request.resource.data.scoutUid == request.auth.uid
+      );
+
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        resource.data.scoutUid == request.auth.uid ||
+        resource.data.counselorUid == request.auth.uid ||
+        (resource.data.coAdultUids is list && request.auth.uid in resource.data.coAdultUids) ||
+        (resource.data.coAdultEmails is list && request.auth.token.email in resource.data.coAdultEmails)
+      );
+
+      allow delete: if request.auth != null && (
+        isAdmin() ||
+        resource.data.scoutUid == request.auth.uid ||
+        resource.data.counselorUid == request.auth.uid
+      );
+    }
+
+    // Two-Deep Leadership Requirement Comments & Replies
+    // Copied adults can view anytime; Counselors can post once at least one second adult is copied on the thread
+    match /requirementComments/{commentId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        resource.data.scoutUid == request.auth.uid ||
+        get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.counselorUid == request.auth.uid ||
+        (
+          get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.coAdultUids is list &&
+          request.auth.uid in get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.coAdultUids
+        ) ||
+        (
+          get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.coAdultEmails is list &&
+          request.auth.token.email in get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.coAdultEmails
+        )
+      );
+
+      allow create: if request.auth != null &&
+        request.resource.data.authorUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)) &&
+        get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.status == 'active' &&
+        (
+          // Scouts and copied Co-Adults can reply anytime on their active thread
+          request.auth.uid == get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.scoutUid ||
+          (
+            get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultUids is list &&
+            request.auth.uid in get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultUids
+          ) ||
+          (
+            get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultEmails is list &&
+            request.auth.token.email in get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultEmails
+          ) ||
+          // Counselors can post comments/replies as soon as at least one second adult is copied on the thread
+          (
+            request.auth.uid == get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.counselorUid &&
+            (
+              get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.twoDeepVerified == true ||
+              (
+                get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultEmails is list &&
+                get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.coAdultEmails.size() > 0
+              )
+            )
+          )
+        );
+    }
+
+    // Universal Inbox Notifications (Scouts, Parents, Counselors, Other Adults)
+    match /inboxNotifications/{notifId} {
+      allow read, update, delete: if request.auth != null && (
+        isAdmin() ||
+        resource.data.recipientUid == request.auth.uid
+      );
+      allow create: if request.auth != null;
+    }
+
 }
 }

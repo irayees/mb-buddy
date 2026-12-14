@@ -1,6 +1,7 @@
+import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
 import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import { useState } from 'react';
-import { Scale, ShieldCheck } from 'lucide-react';
+import { Scale, ShieldCheck, Copy, Check } from 'lucide-react';
 import { signOutUser } from '../services/authService';
 import { saveScoutProfile } from '../services/profileService';
 import { ScoutProfile } from '../types/user';
@@ -14,6 +15,8 @@ export function ProfilePage({
   onSaved: () => Promise<void>;
 }) {
   const [firstName, setFirstName] = useState(profile.firstName);
+  const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
+  const [copiedMemberId, setCopiedMemberId] = useState(false);
   const [lastName, setLastName] = useState(profile.lastName ?? '');
   const [troopNumber, setTroopNumber] = useState(profile.troopNumber ?? '');
   const [council, setCouncil] = useState(profile.council ?? '');
@@ -26,10 +29,11 @@ export function ProfilePage({
     setStatus('saving');
     await saveScoutProfile(profile.uid, {
       firstName: firstName.trim(),
+        role,
+        memberId: (memberId ?? '').trim() || undefined,
       lastName: (lastName ?? '').trim() || undefined,
       troopNumber: (troopNumber ?? '').trim() || undefined,
       council: council.trim() || undefined,
-      memberId: memberId.trim() || undefined,
     });
     await onSaved();
     setStatus('saved');
@@ -46,6 +50,68 @@ export function ProfilePage({
         onSubmit={handleSave}
         className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
       >
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-slate-800">Account Role</label>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {USER_ROLE_OPTIONS.map((opt) => {
+                const active = role === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRole(opt.value)}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-50/80 text-emerald-950 ring-1 ring-emerald-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.shortLabel}</div>
+                    <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{opt.label}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="profile-member-id" className="block text-sm font-medium text-slate-700">
+              Scouting America Member ID
+            </label>
+            <div className="mt-1 flex gap-2">
+              <input
+                id="profile-member-id"
+                type="text"
+                value={memberId}
+                onChange={(e) => setMemberId(e.target.value)}
+                placeholder="e.g., 137482910"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              />
+              {memberId.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(memberId.trim());
+                    setCopiedMemberId(true);
+                    setTimeout(() => setCopiedMemberId(false), 2000);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  {copiedMemberId ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy ID</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm font-medium text-slate-700">
             First name
@@ -152,4 +218,5 @@ export function ProfilePage({
       {legalModal && <LegalModal mode={legalModal} onClose={() => setLegalModal(null)} />}
     </div>
   );
-}
+
+      setRole((profile.role as UserRole) || 'scout');}

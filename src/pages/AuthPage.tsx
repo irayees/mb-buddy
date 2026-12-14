@@ -1,3 +1,4 @@
+import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
 import { useState } from 'react';
 import {
   registerWithEmail,
@@ -8,6 +9,7 @@ import { getScoutProfile, saveScoutProfile } from '../services/profileService';
 
 export function AuthPage() {
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [selectedRole, setSelectedRole] = useState<UserRole>('scout');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
