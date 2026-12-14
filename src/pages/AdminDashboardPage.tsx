@@ -112,7 +112,8 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
   };
 
   const loadAdminData = useCallback(async () => {
-    if (!isAdmin) return;
+
+if (!isAdmin) return;
     setLoadingData(true);
     setDataError(null);
     try {
@@ -199,7 +200,159 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
     }
   }, [isAdmin]);
 
-  useEffect(() => {
+  
+  // --- Troop + Council Tracking Summary ---
+  const troopCouncilSummary = React.useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        troopNumber: string;
+        council: string;
+        userCount: number;
+        workbookCount: number;
+        scoutNames: string[];
+      }
+    >();
+
+    for (const u of users as any[]) {
+      const uid = u.uid || u.id;
+      const troop = (u.troopNumber || '').trim();
+      const council = (u.council || '').trim();
+      const key = `${troop.toLowerCase()}||${council.toLowerCase()}`;
+
+      const userWorkbooks = (enrollments as any[]).filter(
+        (e) => (e.userId || e.uid || e.scoutUid) === uid
+      ).length;
+
+      const displayName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || 'Scout';
+
+      const existing = groups.get(key);
+      if (existing) {
+        existing.userCount += 1;
+        existing.workbookCount += userWorkbooks;
+        existing.scoutNames.push(displayName);
+      } else {
+        groups.set(key, {
+          key,
+          troopNumber: troop,
+          council,
+          userCount: 1,
+          workbookCount: userWorkbooks,
+          scoutNames: [displayName],
+        });
+      }
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (Boolean(a.troopNumber) !== Boolean(b.troopNumber)) {
+        return a.troopNumber ? -1 : 1;
+      }
+      if (b.userCount !== a.userCount) return b.userCount - a.userCount;
+      const troopCmp = a.troopNumber.localeCompare(b.troopNumber, undefined, { numeric: true });
+      if (troopCmp !== 0) return troopCmp;
+      return a.council.localeCompare(b.council);
+    });
+  }, [users, enrollments]);
+
+  // --- Admin User Profile Editor State ---
+  const [editingProfileUser, setEditingProfileUser] = React.useState<any | null>(null);
+  const [editFirstName, setEditFirstName] = React.useState('');
+  const [editLastName, setEditLastName] = React.useState('');
+  const [editTroopNumber, setEditTroopNumber] = React.useState('');
+  const [editCouncil, setEditCouncil] = React.useState('');
+  const [editMemberId, setEditMemberId] = React.useState('');
+  const [savingUserProfile, setSavingUserProfile] = React.useState(false);
+  const [editProfileError, setEditProfileError] = React.useState<string | null>(null);
+
+  function openEditUserProfile(targetUser: any) {
+    setEditingProfileUser(targetUser);
+    setEditFirstName(targetUser.firstName ?? '');
+    setEditLastName(targetUser.lastName ?? '');
+    setEditTroopNumber(targetUser.troopNumber ?? '');
+    setEditCouncil(targetUser.council ?? '');
+    setEditMemberId(targetUser.memberId ?? '');
+    setEditProfileError(null);
+  }
+
+  function resetAllOptionalProfileFields() {
+    setEditLastName('');
+    setEditTroopNumber('');
+    setEditCouncil('');
+    setEditMemberId('');
+  }
+
+  async function handleSaveEditedUserProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingProfileUser) return;
+    const targetUid = editingProfileUser.uid || editingProfileUser.id;
+    if (!targetUid) return;
+
+    const cleanFirst = editFirstName.trim();
+    if (!cleanFirst) {
+      setEditProfileError('First name cannot be empty.');
+      return;
+    }
+
+    setSavingUserProfile(true);
+    setEditProfileError(null);
+
+    try {
+      const cleanLast = editLastName.trim();
+      const cleanTroop = editTroopNumber.trim();
+      const cleanCouncil = editCouncil.trim();
+      const cleanMemberId = editMemberId.trim();
+
+      const firestoreUpdates: Record<string, any> = {
+        firstName: cleanFirst,
+        lastName: cleanLast ? cleanLast : deleteField(),
+        troopNumber: cleanTroop ? cleanTroop : deleteField(),
+        council: cleanCouncil ? cleanCouncil : deleteField(),
+        updatedAt: serverTimestamp(),
+      };
+
+      firestoreUpdates.memberId = cleanMemberId ? cleanMemberId : deleteField();
+
+      await updateDoc(doc(db, 'users', targetUid), firestoreUpdates);
+
+      setUsers((prev: any[]) =>
+        prev.map((item) => {
+          const itemUid = item.uid || item.id;
+          if (itemUid !== targetUid) return item;
+          const next = { ...item, firstName: cleanFirst };
+          if (cleanLast) next.lastName = cleanLast;
+          else delete next.lastName;
+          if (cleanTroop) next.troopNumber = cleanTroop;
+          else delete next.troopNumber;
+          if (cleanCouncil) next.council = cleanCouncil;
+          else delete next.council;
+          if (cleanMemberId) next.memberId = cleanMemberId; else delete next.memberId;
+          return next;
+        })
+      );
+
+      try {
+        await addDoc(collection(db, 'adminAuditLogs'), {
+          action: 'edit_user_profile',
+          targetUid,
+          targetEmail: editingProfileUser.email || '',
+          summary: `Updated profile for ${cleanFirst} (${cleanTroop ? 'Troop ' + cleanTroop : 'No Troop'}${cleanCouncil ? ' • ' + cleanCouncil : ''})`,
+          adminEmail: typeof user !== 'undefined' && user?.email ? user.email : 'admin@mb-buddy.web.app',
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking audit log write
+      }
+
+      setEditingProfileUser(null);
+    } catch (err: any) {
+      setEditProfileError(err?.message || 'Failed to update user profile.');
+    } finally {
+      setSavingUserProfile(false);
+    }
+  }
+
+useEffect(() => {
     loadAdminData();
   }, [loadAdminData]);
 
@@ -662,156 +815,7 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
   const eagleCount = catalogList.filter((b) => b.isEagleRequired).length;
 
 
-  // --- Troop + Council Tracking Summary ---
-  const troopCouncilSummary = React.useMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        key: string;
-        troopNumber: string;
-        council: string;
-        userCount: number;
-        workbookCount: number;
-        scoutNames: string[];
-      }
-    >();
 
-    for (const u of users as any[]) {
-      const uid = u.uid || u.id;
-      const troop = (u.troopNumber || '').trim();
-      const council = (u.council || '').trim();
-      const key = `${troop.toLowerCase()}||${council.toLowerCase()}`;
-
-      const userWorkbooks = (enrollments as any[]).filter(
-        (e) => (e.userId || e.uid || e.scoutUid) === uid
-      ).length;
-
-      const displayName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || 'Scout';
-
-      const existing = groups.get(key);
-      if (existing) {
-        existing.userCount += 1;
-        existing.workbookCount += userWorkbooks;
-        existing.scoutNames.push(displayName);
-      } else {
-        groups.set(key, {
-          key,
-          troopNumber: troop,
-          council,
-          userCount: 1,
-          workbookCount: userWorkbooks,
-          scoutNames: [displayName],
-        });
-      }
-    }
-
-    return Array.from(groups.values()).sort((a, b) => {
-      if (Boolean(a.troopNumber) !== Boolean(b.troopNumber)) {
-        return a.troopNumber ? -1 : 1;
-      }
-      if (b.userCount !== a.userCount) return b.userCount - a.userCount;
-      const troopCmp = a.troopNumber.localeCompare(b.troopNumber, undefined, { numeric: true });
-      if (troopCmp !== 0) return troopCmp;
-      return a.council.localeCompare(b.council);
-    });
-  }, [users, enrollments]);
-
-  // --- Admin User Profile Editor State ---
-  const [editingProfileUser, setEditingProfileUser] = React.useState<any | null>(null);
-  const [editFirstName, setEditFirstName] = React.useState('');
-  const [editLastName, setEditLastName] = React.useState('');
-  const [editTroopNumber, setEditTroopNumber] = React.useState('');
-  const [editCouncil, setEditCouncil] = React.useState('');
-  const [editMemberId, setEditMemberId] = React.useState('');
-  const [savingUserProfile, setSavingUserProfile] = React.useState(false);
-  const [editProfileError, setEditProfileError] = React.useState<string | null>(null);
-
-  function openEditUserProfile(targetUser: any) {
-    setEditingProfileUser(targetUser);
-    setEditFirstName(targetUser.firstName ?? '');
-    setEditLastName(targetUser.lastName ?? '');
-    setEditTroopNumber(targetUser.troopNumber ?? '');
-    setEditCouncil(targetUser.council ?? '');
-    setEditMemberId(targetUser.memberId ?? '');
-    setEditProfileError(null);
-  }
-
-  function resetAllOptionalProfileFields() {
-    setEditLastName('');
-    setEditTroopNumber('');
-    setEditCouncil('');
-    setEditMemberId('');
-  }
-
-  async function handleSaveEditedUserProfile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingProfileUser) return;
-    const targetUid = editingProfileUser.uid || editingProfileUser.id;
-    if (!targetUid) return;
-
-    const cleanFirst = editFirstName.trim();
-    if (!cleanFirst) {
-      setEditProfileError('First name cannot be empty.');
-      return;
-    }
-
-    setSavingUserProfile(true);
-    setEditProfileError(null);
-
-    try {
-      const cleanLast = editLastName.trim();
-      const cleanTroop = editTroopNumber.trim();
-      const cleanCouncil = editCouncil.trim();
-      const cleanMemberId = editMemberId.trim();
-
-      const firestoreUpdates: Record<string, any> = {
-        firstName: cleanFirst,
-        lastName: cleanLast ? cleanLast : deleteField(),
-        troopNumber: cleanTroop ? cleanTroop : deleteField(),
-        council: cleanCouncil ? cleanCouncil : deleteField(),
-        updatedAt: serverTimestamp(),
-      };
-
-      firestoreUpdates.memberId = cleanMemberId ? cleanMemberId : deleteField();
-
-      await updateDoc(doc(db, 'users', targetUid), firestoreUpdates);
-
-      setUsers((prev: any[]) =>
-        prev.map((item) => {
-          const itemUid = item.uid || item.id;
-          if (itemUid !== targetUid) return item;
-          const next = { ...item, firstName: cleanFirst };
-          if (cleanLast) next.lastName = cleanLast;
-          else delete next.lastName;
-          if (cleanTroop) next.troopNumber = cleanTroop;
-          else delete next.troopNumber;
-          if (cleanCouncil) next.council = cleanCouncil;
-          else delete next.council;
-          if (cleanMemberId) next.memberId = cleanMemberId; else delete next.memberId;
-          return next;
-        })
-      );
-
-      try {
-        await addDoc(collection(db, 'adminAuditLogs'), {
-          action: 'edit_user_profile',
-          targetUid,
-          targetEmail: editingProfileUser.email || '',
-          summary: `Updated profile for ${cleanFirst} (${cleanTroop ? 'Troop ' + cleanTroop : 'No Troop'}${cleanCouncil ? ' • ' + cleanCouncil : ''})`,
-          adminEmail: typeof user !== 'undefined' && user?.email ? user.email : 'admin@mb-buddy.web.app',
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-blocking audit log write
-      }
-
-      setEditingProfileUser(null);
-    } catch (err: any) {
-      setEditProfileError(err?.message || 'Failed to update user profile.');
-    } finally {
-      setSavingUserProfile(false);
-    }
-  }
 
   return (
     <div className={embedded ? 'space-y-6' : 'min-h-screen bg-slate-50 text-slate-900'}>

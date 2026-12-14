@@ -112,7 +112,7 @@ export function ProfilePage({
             Guide to Advancement, Youth Protection & Legal Policies
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            This app follows &apos;s Guide to Advancement (Section 7.0.0.0) and Youth Protection two-adult communication standards. Only your registered Merit Badge Counselor may test and sign off on official requirements.
+            This app follows Scouting America's Guide to Advancement (Section 7.0.0.0) and Youth Protection two-adult communication standards. Only your registered Merit Badge Counselor may test and sign off on official requirements.
           </p>
         </div>
 
