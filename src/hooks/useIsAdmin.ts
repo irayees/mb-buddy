@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
 
 const PRIMARY_ADMIN_EMAIL = 'admin@mb-buddy.web.app';
@@ -48,6 +48,21 @@ export function useIsAdmin() {
         doc(db, 'users', firebaseUser.uid),
         (snap) => {
           const data = snap.exists() ? snap.data() : null;
+          if (
+            isPrimaryAdminEmail &&
+            (!data || data.role !== 'admin' || data.isAdmin !== true)
+          ) {
+            void setDoc(
+              doc(db, 'users', firebaseUser.uid),
+              {
+                role: 'admin',
+                isAdmin: true,
+                email: firebaseUser.email ?? PRIMARY_ADMIN_EMAIL,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
           const hasProfileAdmin =
             data?.role === 'admin' ||
             data?.isAdmin === true ||

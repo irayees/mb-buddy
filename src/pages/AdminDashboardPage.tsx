@@ -287,58 +287,78 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
     setLoadingData(true);
     setDataError(null);
     try {
-      const [usersSnap, enrSnap, connSnap, reqSnap, configSnap] = await Promise.all([
+      const [usersRes, enrRes, connRes, reqRes, configRes, logsRes] = await Promise.allSettled([
         getDocs(collection(db, 'users')),
         getDocs(collectionGroup(db, 'enrollments')),
-        getDocs(collection(db, 'counselorConnections')).catch(() => null),
-        getDocs(collection(db, 'connectionRequests')).catch(() => null),
-        getDoc(doc(db, 'systemConfig', 'platform')).catch(() => null),
+        getDocs(collection(db, 'counselorConnections')),
+        getDocs(collection(db, 'connectionRequests')),
+        getDoc(doc(db, 'systemConfig', 'platform')),
+        getDocs(query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(50))),
       ]);
 
-      const userRows: AdminUserRow[] = usersSnap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const firstName = String(data.firstName || '').trim();
-        const lastName = String(data.lastName || '').trim();
-        const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
-        const rawRole = String(data.role || (data.isAdmin ? 'admin' : 'scout'));
-        const role: AdminUserRow['role'] =
-          rawRole === 'admin' ||
-          rawRole === 'counselor' ||
-          rawRole === 'parent' ||
-          rawRole === 'other'
-            ? rawRole
-            : 'scout';
-        return {
-          uid: d.id,
-          name: fullName || String(data.displayName || data.name || 'Unnamed Account'),
-          firstName,
-          lastName,
-          email: String(data.email || ''),
-          role,
-          memberId: String(data.memberId || '').trim(),
-          troopNumber: String(data.troopNumber || data.troop || data.unit || '').trim(),
-          council: String(data.council || '').trim(),
-          disabled: Boolean(data.disabled),
-          isHiddenAdmin: Boolean(data.isHiddenAdmin),
-          createdAt: formatFirestoreTimestamp(data.createdAt),
-          updatedAt: formatFirestoreTimestamp(data.updatedAt),
-        };
-      });
+      const failedCollections: string[] = [];
+      const checkResult = <T,>(res: PromiseSettledResult<T>, label: string): T | null => {
+        if (res.status === 'fulfilled') return res.value;
+        console.error(`Admin panel failed to load [${label}]:`, res.reason);
+        failedCollections.push(label);
+        return null;
+      };
 
-      const enrRows: AdminEnrollmentRow[] = enrSnap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const parentUid = d.ref.parent.parent?.id || String(data.uid || data.userId || '');
-        return {
-          id: d.id,
-          uid: parentUid,
-          badgeId: String(data.badgeId || ''),
-          requirementVersion: String(data.requirementVersion || ''),
-          status: String(data.status || 'active'),
-          shareEnabled: Boolean(data.shareEnabled),
-          shareId: String(data.shareId || ''),
-          updatedAt: formatFirestoreTimestamp(data.updatedAt),
-        };
-      });
+      const usersSnap = checkResult(usersRes, 'users');
+      const enrSnap = checkResult(enrRes, 'enrollments');
+      const connSnap = checkResult(connRes, 'counselorConnections');
+      const reqSnap = checkResult(reqRes, 'connectionRequests');
+      const configSnap = checkResult(configRes, 'systemConfig');
+      const logsSnap = checkResult(logsRes, 'adminAuditLogs');
+
+      const userRows: AdminUserRow[] = usersSnap
+        ? usersSnap.docs.map((d) => {
+            const data = d.data() as Record<string, unknown>;
+            const firstName = String(data.firstName || '').trim();
+            const lastName = String(data.lastName || '').trim();
+            const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
+            const rawRole = String(data.role || (data.isAdmin ? 'admin' : 'scout'));
+            const role: AdminUserRow['role'] =
+              rawRole === 'admin' ||
+              rawRole === 'counselor' ||
+              rawRole === 'parent' ||
+              rawRole === 'other'
+                ? rawRole
+                : 'scout';
+            return {
+              uid: d.id,
+              name: fullName || String(data.displayName || data.name || 'Unnamed Account'),
+              firstName,
+              lastName,
+              email: String(data.email || ''),
+              role,
+              memberId: String(data.memberId || '').trim(),
+              troopNumber: String(data.troopNumber || data.troop || data.unit || '').trim(),
+              council: String(data.council || '').trim(),
+              disabled: Boolean(data.disabled),
+              isHiddenAdmin: Boolean(data.isHiddenAdmin),
+              createdAt: formatFirestoreTimestamp(data.createdAt),
+              updatedAt: formatFirestoreTimestamp(data.updatedAt),
+            };
+          })
+        : [];
+
+      const enrRows: AdminEnrollmentRow[] = enrSnap
+        ? enrSnap.docs.map((d) => {
+            const data = d.data() as Record<string, unknown>;
+            const parentUid = d.ref.parent.parent?.id || String(data.uid || data.userId || '');
+            return {
+              id: d.id,
+              uid: parentUid,
+              badgeId: String(data.badgeId || ''),
+              requirementVersion: String(data.requirementVersion || ''),
+              status: String(data.status || 'active'),
+              shareEnabled: Boolean(data.shareEnabled),
+              shareId: String(data.shareId || ''),
+              updatedAt: formatFirestoreTimestamp(data.updatedAt),
+            };
+          })
+        : [];
 
       const connRows: AdminConnectionRow[] = connSnap
         ? connSnap.docs.map((d) => {
@@ -416,10 +436,7 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
         setNoticeMessage(String(cfg.message || ''));
       }
 
-      try {
-        const logsSnap = await getDocs(
-          query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(50))
-        );
+      if (logsSnap) {
         const logRows: AuditLogRow[] = logsSnap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
           return {
@@ -432,8 +449,17 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
           };
         });
         setAuditLogs(logRows);
-      } catch {
+      } else {
         setAuditLogs([]);
+      }
+
+      const criticalFailures = failedCollections.filter(
+        (c) => c !== 'adminAuditLogs' && c !== 'systemConfig'
+      );
+      if (criticalFailures.length > 0) {
+        setDataError(
+          `Partial admin load — could not read: ${criticalFailures.join(', ')}. Ensure Firestore rules are deployed and refresh your session.`
+        );
       }
     } catch (err) {
       console.error('Admin data load error:', err);
