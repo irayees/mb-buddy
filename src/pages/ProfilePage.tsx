@@ -1,4 +1,3 @@
-import { RoleChangeConfirmModal } from '../components/RoleChangeConfirmModal';
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
@@ -22,6 +21,7 @@ export function ProfilePage({
   const [firstName, setFirstName] = useState(profile.firstName);
   const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
   const [confirmRoleModalOpen, setConfirmRoleModalOpen] = useState(false);
+  const currentSavedRole = ((profile as any)?.role as UserRole) || 'scout';
   const activeRole = isAdmin ? (previewRole === 'admin' ? 'admin' : previewRole) : role;
   const [copiedMemberId, setCopiedMemberId] = useState(false);
   const [lastName, setLastName] = useState(profile.lastName ?? '');
@@ -33,7 +33,7 @@ export function ProfilePage({
 
   const handleSave = async (e: React.FormEvent) => {
     const savedRole = String((profile as any)?.role || 'scout');
-    if (typeof role !== 'undefined' && role !== savedRole && !confirmRoleModalOpen) {
+    if (role !== currentSavedRole && !confirmRoleModalOpen) {
       setConfirmRoleModalOpen(true);
       return;
     }
@@ -130,39 +130,7 @@ export function ProfilePage({
           <div>
             <label htmlFor="profile-member-id" className="block text-sm font-medium text-slate-700">
               Scouting America Member ID {role === 'counselor' ? <span className="text-rose-600">*</span> : <span className="text-slate-400">(optional)</span>}</label>
-            <div className="mt-1 flex gap-2">
-              <input
-                id="profile-member-id"
-                type="text"
-                value={memberId}
-                onChange={(e) => setMemberId(e.target.value)}
-                placeholder="e.g., 137482910"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              />
-              {memberId.trim() && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(memberId.trim());
-                    setCopiedMemberId(true);
-                    setTimeout(() => setCopiedMemberId(false), 2000);
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  {copiedMemberId ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Copy ID</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
+            
           </div>
         
 
@@ -250,7 +218,62 @@ export function ProfilePage({
       </div>
 
       {legalModal && <LegalModal mode={legalModal} onClose={() => setLegalModal(null)} />}
-    </div>
+    
+      {confirmRoleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">Confirm Account Type Change</h3>
+            <p className="mt-2 text-sm text-slate-600">
+              You are switching your account role from{' '}
+              <span className="font-semibold capitalize text-slate-900">
+                {currentSavedRole === 'other' ? 'Adult Leader' : currentSavedRole}
+              </span>{' '}
+              to{' '}
+              <span className="font-semibold capitalize text-emerald-700">
+                {role === 'other' ? 'Adult Leader' : role}
+              </span>
+              .
+            </p>
+            {role === 'counselor' && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Merit Badge Counselors must provide their First Name, Last Name, and Scouting America Member ID to connect with Scouts.
+              </div>
+            )}
+            {currentSavedRole === 'admin' && role !== 'admin' && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                Switching away from Admin removes administrative dashboard access until restored.
+              </div>
+            )}
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRole(currentSavedRole);
+                  setConfirmRoleModalOpen(false);
+                }}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  const form = document.querySelector('form');
+                  if (form) {
+                    form.requestSubmit();
+                  } else {
+                    setConfirmRoleModalOpen(false);
+                  }
+                }}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Confirm &amp; Save Role
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+</div>
   );
 
       setRole((profile.role as UserRole) || 'scout');}

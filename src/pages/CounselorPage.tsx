@@ -11,12 +11,14 @@ const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
     : rawCatalog && typeof rawCatalog === 'object'
     ? Object.values(rawCatalog)
     : [];
-  if (!Array.isArray(arr)) return [];
-  return arr.map((b: any) => ({
-    id: b.id || b.slug || String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    name: b.name || b.title || b.id,
-    eagleRequired: Boolean(b.eagleRequired || b.isEagleRequired),
-  }));
+  return arr
+    .map((b: any) => ({
+      id: String(b.id || b.slug || b.name || ''),
+      name: String(b.name || b.title || b.id || ''),
+      eagleRequired: Boolean(b.eagleRequired || b.isEagleRequired),
+    }))
+    .filter((b: BadgeOption) => b.id && b.name)
+    .sort((a: BadgeOption, b: BadgeOption) => a.name.localeCompare(b.name));
 })();
 
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
