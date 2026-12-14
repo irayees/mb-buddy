@@ -1,3 +1,4 @@
+import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import { useState } from 'react';
 import { Scale, ShieldCheck } from 'lucide-react';
 import { signOutUser } from '../services/authService';
@@ -75,12 +76,12 @@ export function ProfilePage({
 
         <label className="block text-sm font-medium text-slate-700">
           Council <span className="text-slate-400 font-normal">(optional)</span>
-          <input
-            type="text"
-            value={council}
-            onChange={(e) => setCouncil(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-          />
+          <CouncilAutocomplete
+              id="council"
+              value={council}
+              onChange={setCouncil}
+              placeholder="Type council name or state (e.g., Silicon Valley Monterey Bay)"
+            />
         </label>
 
         <label className="block text-sm font-medium text-slate-700">
