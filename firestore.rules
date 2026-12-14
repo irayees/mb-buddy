@@ -48,6 +48,7 @@ service cloud.firestore {
     // Admin oversight of account metadata only (private requirement responses remain blocked)
     match /users/{userId} {
       allow get, list, update, delete: if isAdmin();
+      allow update: if request.auth != null && (request.auth.uid == userId || isAdmin());
     }
 
     match /{path=**}/enrollments/{enrollmentId} {

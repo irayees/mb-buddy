@@ -1,48 +1,9 @@
+import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import {
-  addDoc,
-  collection,
-  collectionGroup,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Award,
-  Check,
-  CheckCircle2,
-  Copy,
-  Download,
-  EyeOff,
-  FileSpreadsheet,
-  History,
-  Layers,
-  Link2,
-  Link2Off,
-  Lock,
-  LogOut,
-  Megaphone,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  Sliders,
-  Trash2,
-  UserCog,
-  Users,
-  X,
-} from 'lucide-react';
+import { addDoc, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, deleteField } from 'firebase/firestore';
+import { AlertTriangle, ArrowLeft, Award, Check, CheckCircle2, Copy, Download, EyeOff, FileSpreadsheet, History, Layers, Link2, Link2Off, Lock, LogOut, Megaphone, RefreshCw, RotateCcw, Search, ShieldCheck, Sliders, Trash2, UserCog, Users, X, Pencil, MapPin } from 'lucide-react';
 import { auth } from '../firebase/config';
 import { db } from '../firebase/config';
 import { useIsAdmin } from '../hooks/useIsAdmin';
@@ -700,6 +661,158 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
   const catalogList = Object.values(BADGE_CATALOG);
   const eagleCount = catalogList.filter((b) => b.isEagleRequired).length;
 
+
+  // --- Troop + Council Tracking Summary ---
+  const troopCouncilSummary = React.useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        troopNumber: string;
+        council: string;
+        userCount: number;
+        workbookCount: number;
+        scoutNames: string[];
+      }
+    >();
+
+    for (const u of users as any[]) {
+      const uid = u.uid || u.id;
+      const troop = (u.troopNumber || '').trim();
+      const council = (u.council || '').trim();
+      const key = `${troop.toLowerCase()}||${council.toLowerCase()}`;
+
+      const userWorkbooks = (enrollments as any[]).filter(
+        (e) => (e.userId || e.uid || e.scoutUid) === uid
+      ).length;
+
+      const displayName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || 'Scout';
+
+      const existing = groups.get(key);
+      if (existing) {
+        existing.userCount += 1;
+        existing.workbookCount += userWorkbooks;
+        existing.scoutNames.push(displayName);
+      } else {
+        groups.set(key, {
+          key,
+          troopNumber: troop,
+          council,
+          userCount: 1,
+          workbookCount: userWorkbooks,
+          scoutNames: [displayName],
+        });
+      }
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (Boolean(a.troopNumber) !== Boolean(b.troopNumber)) {
+        return a.troopNumber ? -1 : 1;
+      }
+      if (b.userCount !== a.userCount) return b.userCount - a.userCount;
+      const troopCmp = a.troopNumber.localeCompare(b.troopNumber, undefined, { numeric: true });
+      if (troopCmp !== 0) return troopCmp;
+      return a.council.localeCompare(b.council);
+    });
+  }, [users, enrollments]);
+
+  // --- Admin User Profile Editor State ---
+  const [editingProfileUser, setEditingProfileUser] = React.useState<any | null>(null);
+  const [editFirstName, setEditFirstName] = React.useState('');
+  const [editLastName, setEditLastName] = React.useState('');
+  const [editTroopNumber, setEditTroopNumber] = React.useState('');
+  const [editCouncil, setEditCouncil] = React.useState('');
+  const [editMemberId, setEditMemberId] = React.useState('');
+  const [savingUserProfile, setSavingUserProfile] = React.useState(false);
+  const [editProfileError, setEditProfileError] = React.useState<string | null>(null);
+
+  function openEditUserProfile(targetUser: any) {
+    setEditingProfileUser(targetUser);
+    setEditFirstName(targetUser.firstName ?? '');
+    setEditLastName(targetUser.lastName ?? '');
+    setEditTroopNumber(targetUser.troopNumber ?? '');
+    setEditCouncil(targetUser.council ?? '');
+    setEditMemberId(targetUser.memberId ?? '');
+    setEditProfileError(null);
+  }
+
+  function resetAllOptionalProfileFields() {
+    setEditLastName('');
+    setEditTroopNumber('');
+    setEditCouncil('');
+    setEditMemberId('');
+  }
+
+  async function handleSaveEditedUserProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingProfileUser) return;
+    const targetUid = editingProfileUser.uid || editingProfileUser.id;
+    if (!targetUid) return;
+
+    const cleanFirst = editFirstName.trim();
+    if (!cleanFirst) {
+      setEditProfileError('First name cannot be empty.');
+      return;
+    }
+
+    setSavingUserProfile(true);
+    setEditProfileError(null);
+
+    try {
+      const cleanLast = editLastName.trim();
+      const cleanTroop = editTroopNumber.trim();
+      const cleanCouncil = editCouncil.trim();
+      const cleanMemberId = editMemberId.trim();
+
+      const firestoreUpdates: Record<string, any> = {
+        firstName: cleanFirst,
+        lastName: cleanLast ? cleanLast : deleteField(),
+        troopNumber: cleanTroop ? cleanTroop : deleteField(),
+        council: cleanCouncil ? cleanCouncil : deleteField(),
+        updatedAt: serverTimestamp(),
+      };
+
+      firestoreUpdates.memberId = cleanMemberId ? cleanMemberId : deleteField();
+
+      await updateDoc(doc(db, 'users', targetUid), firestoreUpdates);
+
+      setUsers((prev: any[]) =>
+        prev.map((item) => {
+          const itemUid = item.uid || item.id;
+          if (itemUid !== targetUid) return item;
+          const next = { ...item, firstName: cleanFirst };
+          if (cleanLast) next.lastName = cleanLast;
+          else delete next.lastName;
+          if (cleanTroop) next.troopNumber = cleanTroop;
+          else delete next.troopNumber;
+          if (cleanCouncil) next.council = cleanCouncil;
+          else delete next.council;
+          if (cleanMemberId) next.memberId = cleanMemberId; else delete next.memberId;
+          return next;
+        })
+      );
+
+      try {
+        await addDoc(collection(db, 'adminAuditLogs'), {
+          action: 'edit_user_profile',
+          targetUid,
+          targetEmail: editingProfileUser.email || '',
+          summary: `Updated profile for ${cleanFirst} (${cleanTroop ? 'Troop ' + cleanTroop : 'No Troop'}${cleanCouncil ? ' • ' + cleanCouncil : ''})`,
+          adminEmail: typeof user !== 'undefined' && user?.email ? user.email : 'admin@mb-buddy.web.app',
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking audit log write
+      }
+
+      setEditingProfileUser(null);
+    } catch (err: any) {
+      setEditProfileError(err?.message || 'Failed to update user profile.');
+    } finally {
+      setSavingUserProfile(false);
+    }
+  }
+
   return (
     <div className={embedded ? 'space-y-6' : 'min-h-screen bg-slate-50 text-slate-900'}>
       {!embedded && (
@@ -1029,25 +1142,41 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
 
             {/* Unit / Troop Breakdown */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-              <h2 className="text-sm font-bold text-slate-900">Unit / Troop Activity Summary</h2>
-              {unitStats.length === 0 ? (
-                <p className="text-xs text-slate-400">No unit records available yet.</p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {unitStats.map((u) => (
-                    <div
-                      key={u.unit}
-                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs"
-                    >
-                      <span className="font-semibold text-slate-800">{u.unit}</span>
-                      <span className="text-slate-500">
-                        {u.accounts} user{u.accounts === 1 ? '' : 's'} • {u.workbooks} workbook
-                        {u.workbooks === 1 ? '' : 's'}
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Unit / Troop Activity Summary</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Scouts grouped by troop number matched to their registered Scouting America council.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {troopCouncilSummary.map((group) => (
+                  <div
+                    key={group.key}
+                    className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900">
+                          {group.troopNumber ? `Troop ${group.troopNumber}` : 'No Troop Assigned'}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          <span>{group.council || 'No Council Set'}</span>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+                        {group.userCount} {group.userCount === 1 ? 'scout' : 'scouts'} • {group.workbookCount}{' '}
+                        {group.workbookCount === 1 ? 'workbook' : 'workbooks'}
                       </span>
                     </div>
-                  ))}
-                </div>
-              )}
+                    {group.scoutNames.length > 0 && (
+                      <div className="truncate text-[11px] text-slate-500">
+                        Scouts: {group.scoutNames.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </section>
           </div>
         )}
@@ -1345,6 +1474,14 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">{selectedUser.name}</h3>
+                <button
+                  type="button"
+                  onClick={() => openEditUserProfile(selectedUser)}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit / Reset Scout Profile</span>
+                </button>
                 <p className="text-xs text-slate-500">
                   {selectedUser.email || 'No email'} • UID: <code className="font-mono">{selectedUser.uid}</code>
                 </p>
@@ -1551,6 +1688,175 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
           </div>
         </div>
       )}
-    </div>
+    
+      {/* Admin Edit / Reset User Profile Modal */}
+      {editingProfileUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                  <h3 className="text-base font-bold text-slate-900">Edit or Reset Scout Profile</h3>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Account: <span className="font-medium text-slate-700">{editingProfileUser.email || editingProfileUser.uid}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProfileUser(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedUserProfile} className="mt-4 space-y-4">
+              {editProfileError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                  {editProfileError}
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">First Name *</label>
+                  <button
+                    type="button"
+                    onClick={() => setEditFirstName('Scout')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-emerald-700"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset to &ldquo;Scout&rdquo;
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={editFirstName}
+                  onChange={(e) => setEditFirstName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  required
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Last Name (Optional)</label>
+                  <button
+                    type="button"
+                    onClick={() => setEditLastName('')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={editLastName}
+                  onChange={(e) => setEditLastName(e.target.value)}
+                  placeholder="Cleared / Not set"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">Troop Number (Optional)</label>
+                    <button
+                      type="button"
+                      onClick={() => setEditTroopNumber('')}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={editTroopNumber}
+                    onChange={(e) => setEditTroopNumber(e.target.value)}
+                    placeholder="e.g., 399"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">Council (Optional)</label>
+                    <button
+                      type="button"
+                      onClick={() => setEditCouncil('')}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset
+                    </button>
+                  </div>
+                  <CouncilAutocomplete
+                    id="admin-edit-council"
+                    value={editCouncil}
+                    onChange={setEditCouncil}
+                    placeholder="Search council or state..."
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Member ID (Optional)</label>
+                  <button
+                    type="button"
+                    onClick={() => setEditMemberId('')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={editMemberId}
+                  onChange={(e) => setEditMemberId(e.target.value)}
+                  placeholder="Cleared / Not set"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={resetAllOptionalProfileFields}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset All Optional Fields
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfileUser(null)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingUserProfile}
+                    className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    {savingUserProfile ? 'Saving...' : 'Save Profile Changes'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+</div>
   );
 }

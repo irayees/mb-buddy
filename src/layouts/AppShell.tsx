@@ -54,7 +54,7 @@ export function AppShell() {
 
       <nav
         aria-label="Primary Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs w-full overflow-hidden w-full overflow-hidden"
       >
         <div className="grid grid-cols-4 h-16">
           {resolvedNavItems.map(({ to, label, icon: Icon }) => (
