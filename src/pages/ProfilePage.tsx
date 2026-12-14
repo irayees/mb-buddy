@@ -13,8 +13,8 @@ export function ProfilePage({
   onSaved: () => Promise<void>;
 }) {
   const [firstName, setFirstName] = useState(profile.firstName);
-  const [lastName, setLastName] = useState(profile.lastName);
-  const [troopNumber, setTroopNumber] = useState(profile.troopNumber);
+  const [lastName, setLastName] = useState(profile.lastName ?? '');
+  const [troopNumber, setTroopNumber] = useState(profile.troopNumber ?? '');
   const [council, setCouncil] = useState(profile.council ?? '');
   const [memberId, setMemberId] = useState(profile.memberId ?? '');
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -25,8 +25,8 @@ export function ProfilePage({
     setStatus('saving');
     await saveScoutProfile(profile.uid, {
       firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      troopNumber: troopNumber.trim(),
+      lastName: (lastName ?? '').trim() || undefined,
+      troopNumber: (troopNumber ?? '').trim() || undefined,
       council: council.trim() || undefined,
       memberId: memberId.trim() || undefined,
     });
@@ -56,9 +56,7 @@ export function ProfilePage({
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
             />
           </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Last name
-            <input
+          <label className="block text-sm font-medium text-slate-700">Last name <span className="text-slate-400 font-normal">(optional)</span><input
               type="text"
               required
               value={lastName}
@@ -68,9 +66,7 @@ export function ProfilePage({
           </label>
         </div>
 
-        <label className="block text-sm font-medium text-slate-700">
-          Troop number
-          <input
+        <label className="block text-sm font-medium text-slate-700">Troop number <span className="text-slate-400 font-normal">(optional)</span><input
             type="text"
             value={troopNumber}
             onChange={(e) => setTroopNumber(e.target.value)}

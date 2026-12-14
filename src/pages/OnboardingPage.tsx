@@ -26,9 +26,9 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
         user.uid,
         {
           firstName: firstName.trim(),
-          lastName: lastName.trim(),
+          lastName: lastName.trim() || undefined,
           email: user.email ?? existingProfile?.email ?? '',
-          troopNumber: troopNumber.trim(),
+          troopNumber: troopNumber.trim() || undefined,
           council: council.trim() || undefined,
           memberId: memberId.trim() || undefined,
           onboardingCompleted: true,
@@ -65,9 +65,7 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
             />
           </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Last name
-            <input
+          <label className="block text-sm font-medium text-slate-700">Last name <span className="text-slate-400 font-normal">(optional)</span><input
               type="text"
               required
               value={lastName}
@@ -77,9 +75,7 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
           </label>
         </div>
 
-        <label className="block text-sm font-medium text-slate-700">
-          Troop number
-          <input
+        <label className="block text-sm font-medium text-slate-700">Troop number <span className="text-slate-400 font-normal">(optional)</span><input
             type="text"
             placeholder="e.g., 399"
             value={troopNumber}

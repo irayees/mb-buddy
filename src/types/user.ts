@@ -1,9 +1,9 @@
 export interface ScoutProfile {
   uid: string;
   firstName: string;
-  lastName: string;
+  lastName?: string;
   email: string;
-  troopNumber: string;
+  troopNumber?: string;
   council?: string;
   memberId?: string;
   onboardingCompleted: boolean;
