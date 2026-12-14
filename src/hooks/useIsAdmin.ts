@@ -16,7 +16,10 @@ export function useIsAdmin() {
         return;
       }
       try {
-        const tokenResult = await currentUser.getIdTokenResult();
+        let tokenResult = await currentUser.getIdTokenResult();
+        if (tokenResult.claims.admin !== true && currentUser.email === 'admin@mb-buddy.web.app') {
+          tokenResult = await currentUser.getIdTokenResult(true);
+        }
         setIsAdmin(tokenResult.claims.admin === true);
       } catch {
         setIsAdmin(false);

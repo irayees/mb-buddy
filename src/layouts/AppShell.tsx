@@ -1,5 +1,7 @@
+import { PlatformNoticeBanner } from '../components/PlatformNoticeBanner';
+import { useIsAdmin } from '../hooks/useIsAdmin';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, BookOpen, Compass, User } from 'lucide-react';
+import { Home, BookOpen, Compass, User, ShieldCheck } from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -9,6 +11,10 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell() {
+  const { isAdmin } = useIsAdmin();
+  const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = isAdmin
+    ? [...NAV_ITEMS, { to: '/admin', label: 'Admin', icon: ShieldCheck }]
+    : [...NAV_ITEMS];
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
       <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 bg-white px-4 py-6">
@@ -19,7 +25,7 @@ export function AppShell() {
           <div className="text-xs text-slate-500">Digital Scout Organizer</div>
         </div>
         <nav className="space-y-1">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {resolvedNavItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -40,6 +46,7 @@ export function AppShell() {
       </aside>
 
       <main className="flex-1 md:pl-60 pb-24 md:pb-10">
+        <PlatformNoticeBanner />
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <Outlet />
         </div>
@@ -50,7 +57,7 @@ export function AppShell() {
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs"
       >
         <div className="grid grid-cols-4 h-16">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {resolvedNavItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
