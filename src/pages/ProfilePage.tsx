@@ -1,3 +1,4 @@
+import { RoleChangeConfirmModal } from '../components/RoleChangeConfirmModal';
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
@@ -20,6 +21,7 @@ export function ProfilePage({
   const { previewRole, setPreviewRole } = useAdminRolePreview();
   const [firstName, setFirstName] = useState(profile.firstName);
   const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
+  const [confirmRoleModalOpen, setConfirmRoleModalOpen] = useState(false);
   const activeRole = isAdmin ? (previewRole === 'admin' ? 'admin' : previewRole) : role;
   const [copiedMemberId, setCopiedMemberId] = useState(false);
   const [lastName, setLastName] = useState(profile.lastName ?? '');
@@ -30,6 +32,12 @@ export function ProfilePage({
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
+    const savedRole = String((profile as any)?.role || 'scout');
+    if (typeof role !== 'undefined' && role !== savedRole && !confirmRoleModalOpen) {
+      setConfirmRoleModalOpen(true);
+      return;
+    }
+    setConfirmRoleModalOpen(false);
     e.preventDefault();
     setStatus('saving');
     await saveScoutProfile(profile.uid, {

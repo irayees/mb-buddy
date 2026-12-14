@@ -1,3 +1,4 @@
+import InboxPage from './pages/InboxPage';
 import { AdminRolePreviewProvider } from './contexts/AdminRolePreviewContext';
 import { CounselorPage } from './pages/CounselorPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
@@ -55,7 +56,8 @@ function AuthenticatedRoutes() {
         <Route path="/counselor" element={<CounselorPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      <Route path="/inbox" element={<InboxPage />} />
+      </Routes>
   );
 }
 

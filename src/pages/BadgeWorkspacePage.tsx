@@ -1,3 +1,5 @@
+import { WorkbookCounselorPanel } from '../components/WorkbookCounselorPanel';
+import { auth } from '../firebase/config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -997,6 +999,17 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
         </div>
       )}
-    </div>
+    
+      {auth.currentUser?.uid && (badge?.id || enrollment?.badgeId) && (
+        <WorkbookCounselorPanel
+          scoutUid={auth.currentUser.uid}
+          scoutName={[(profile as any)?.firstName, (profile as any)?.lastName].filter(Boolean).join(' ') || auth.currentUser?.displayName || 'Scout'}
+          scoutEmail={auth.currentUser?.email || (profile as any)?.email}
+          scoutMemberId={(profile as any)?.memberId}
+          badgeId={String(badge?.id || enrollment?.badgeId)}
+          badgeName={String(badge?.name || badge?.id || enrollment?.badgeId)}
+        />
+      )}
+</div>
   );
 }

@@ -1,3 +1,23 @@
+import { ParentDashboardSection } from '../components/ParentDashboardSection';
+import { AdultLeaderDashboardSection } from '../components/AdultLeaderDashboardSection';
+import { CounselorBadgesSelector, BadgeOption } from '../components/CounselorBadgesSelector';
+import { subscribeToCounselorBadgeScopes } from '../lib/connections';
+import * as BadgeDataModule from '../data/badges/index';
+
+const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
+  const arr =
+    (BadgeDataModule as any).MERIT_BADGES ||
+    (BadgeDataModule as any).meritBadges ||
+    (BadgeDataModule as any).default ||
+    [];
+  if (!Array.isArray(arr)) return [];
+  return arr.map((b: any) => ({
+    id: b.id || b.slug || String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    name: b.name || b.title || b.id,
+    eagleRequired: Boolean(b.eagleRequired || b.isEagleRequired),
+  }));
+})();
+
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -267,6 +287,22 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     [scoutBadges, selectedBadgeId]
   );
 
+  const normalizedRole = String((profile as any)?.role || '').toLowerCase();
+  if (!isAdminUser && normalizedRole === 'parent') {
+    const pName = [(profile as any)?.firstName, (profile as any)?.lastName].filter(Boolean).join(' ') || (profile as any)?.displayName || auth.currentUser?.displayName || 'Parent';
+    return (
+      <ParentDashboardSection
+        uid={auth.currentUser?.uid || ''}
+        parentName={pName}
+        parentEmail={auth.currentUser?.email || (profile as any)?.email}
+        parentMemberId={(profile as any)?.memberId}
+      />
+    );
+  }
+  if (!isAdminUser && (normalizedRole === 'leader' || normalizedRole === 'adult_leader')) {
+    return <AdultLeaderDashboardSection />;
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
       {/* Header & Two-Deep Policy Banner */}
@@ -285,6 +321,14 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
             </p>
           </div>
         </div>
+
+      {auth.currentUser?.uid && (
+        <CounselorBadgesSelector
+          uid={auth.currentUser.uid}
+          initialSelectedBadges={(profile as any)?.taughtBadges || []}
+          badgeOptions={RESOLVED_BADGE_OPTIONS}
+        />
+      )}
 
         <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
