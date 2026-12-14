@@ -5,11 +5,12 @@ import { subscribeToCounselorBadgeScopes } from '../lib/connections';
 import * as BadgeDataModule from '../data/badges/index';
 
 const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
-  const arr =
-    (BadgeDataModule as any).MERIT_BADGES ||
-    (BadgeDataModule as any).meritBadges ||
-    (BadgeDataModule as any).default ||
-    [];
+  const rawCatalog = (BadgeDataModule as any).BADGE_CATALOG;
+  const arr = Array.isArray(rawCatalog)
+    ? rawCatalog
+    : rawCatalog && typeof rawCatalog === 'object'
+    ? Object.values(rawCatalog)
+    : [];
   if (!Array.isArray(arr)) return [];
   return arr.map((b: any) => ({
     id: b.id || b.slug || String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
