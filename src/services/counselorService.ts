@@ -76,10 +76,16 @@ export async function connectOrRequestScout(params: {
   memberId: string;
   firstName?: string;
   lastName?: string;
+  badgeIds?: string[];
+  badgeNames?: string[];
 }): Promise<{ status: 'pending'; scoutName: string; connectionId: string }> {
   const cleanMemberId = params.memberId.trim();
   const enteredFirst = (params.firstName || '').trim();
   const enteredLast = (params.lastName || '').trim();
+  const cleanBadgeIds = Array.from(new Set((params.badgeIds || []).map((b) => b.trim()).filter(Boolean)));
+  const cleanBadgeNames = Array.from(
+    new Set((params.badgeNames || []).map((n) => n.trim()).filter(Boolean))
+  );
 
   if (!cleanMemberId || !enteredFirst) {
     throw new Error('Please enter both the Scout’s Scouting America Member ID and First Name.');
@@ -145,6 +151,10 @@ export async function connectOrRequestScout(params: {
     counselorName: params.counselorName || 'Merit Badge Counselor',
     counselorEmail: params.counselorEmail || '',
     counselorMemberId: (params.counselorMemberId || '').trim(),
+    badgeIds: cleanBadgeIds,
+    badgeNames: cleanBadgeNames,
+    assignedBadgeIds: cleanBadgeIds,
+    assignedBadgeNames: cleanBadgeNames,
     status,
     connectionMethod,
     twoDeepVerified: false,
@@ -167,6 +177,8 @@ export async function connectOrRequestScout(params: {
       scoutUid: scout.uid,
       scoutMemberId: cleanMemberId,
       connectionId: docRef.id,
+      badgeIds: cleanBadgeIds,
+      badgeNames: cleanBadgeNames,
       status: 'pending',
       createdAt: serverTimestamp(),
     });
@@ -176,11 +188,13 @@ export async function connectOrRequestScout(params: {
 
   // Notify the Scout in their Inbox notifications
   try {
+    const badgeLabel =
+      cleanBadgeNames.length > 0 ? ` for ${cleanBadgeNames.join(', ')}` : '';
     await addDoc(collection(db, 'notifications'), {
       recipientUid: scout.uid,
       type: 'connection_request',
       title: 'New Merit Badge Counselor Request',
-      message: `${params.counselorName || 'A Merit Badge Counselor'} requested to connect with you as your Merit Badge Counselor.`,
+      message: `${params.counselorName || 'A Merit Badge Counselor'} requested to connect with you as your Merit Badge Counselor${badgeLabel}.`,
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -192,6 +206,150 @@ export async function connectOrRequestScout(params: {
     status,
     scoutName: '',
     connectionId: docRef.id,
+  };
+}
+
+export async function requestCounselorFromScout(params: {
+  scoutUid: string;
+  scoutName: string;
+  scoutEmail: string;
+  scoutMemberId?: string;
+  counselorIdentifier: string;
+  counselorNameInput: string;
+  badgeIds: string[];
+  badgeNames: string[];
+}): Promise<{ connectionId: string; counselorName: string }> {
+  const cleanIdOrEmail = params.counselorIdentifier.trim();
+  const cleanName = params.counselorNameInput.trim();
+  const cleanBadgeIds = Array.from(new Set((params.badgeIds || []).map((b) => b.trim()).filter(Boolean)));
+  const cleanBadgeNames = Array.from(
+    new Set((params.badgeNames || []).map((n) => n.trim()).filter(Boolean))
+  );
+
+  if (!cleanIdOrEmail || !cleanName) {
+    throw new Error('Please enter the Counselor’s Name and their Member ID or Email Address.');
+  }
+
+  const isEmail = cleanIdOrEmail.includes('@');
+  const q = isEmail
+    ? query(
+        collection(db, 'users'),
+        where('isHiddenAdmin', '==', false),
+        where('email', '==', cleanIdOrEmail.toLowerCase())
+      )
+    : query(
+        collection(db, 'users'),
+        where('isHiddenAdmin', '==', false),
+        where('memberId', '==', cleanIdOrEmail)
+      );
+
+  const snap = await getDocs(q);
+  let matchedCounselor: {
+    uid: string;
+    name: string;
+    email: string;
+    memberId: string;
+  } | null = null;
+
+  const targetLower = cleanName.toLowerCase();
+  for (const d of snap.docs) {
+    if (d.id === params.scoutUid) continue;
+    const data = d.data() as Partial<ScoutProfile> & { displayName?: string };
+    const fullName =
+      [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
+      (data.displayName || '').trim();
+    const firstOnly = (data.firstName || '').trim();
+    if (
+      fullName.toLowerCase() === targetLower ||
+      firstOnly.toLowerCase() === targetLower ||
+      fullName.toLowerCase().includes(targetLower)
+    ) {
+      matchedCounselor = {
+        uid: d.id,
+        name: fullName || data.email || 'Merit Badge Counselor',
+        email: (data.email || '').trim().toLowerCase(),
+        memberId: (data.memberId || '').trim(),
+      };
+      break;
+    }
+  }
+
+  if (!matchedCounselor) {
+    throw new Error(
+      'No Merit Badge Counselor account matched that Name and Member ID/Email. Please verify both with your Counselor.'
+    );
+  }
+
+  const existingQ = query(
+    collection(db, 'counselorConnections'),
+    where('counselorUid', '==', matchedCounselor.uid),
+    where('scoutUid', '==', params.scoutUid)
+  );
+  const existingSnap = await getDocs(existingQ);
+  for (const d of existingSnap.docs) {
+    const st = d.data().status;
+    if (st === 'active') {
+      throw new Error('You are already connected with this Counselor. Use "Manage Badges" on their card to add merit badges.');
+    }
+    if (st === 'pending') {
+      throw new Error('A connection request with this Counselor is already pending.');
+    }
+  }
+
+  const docRef = await addDoc(collection(db, 'counselorConnections'), {
+    scoutUid: params.scoutUid,
+    scoutName: params.scoutName || 'Scout',
+    scoutEmail: (params.scoutEmail || '').trim().toLowerCase(),
+    scoutMemberId: (params.scoutMemberId || '').trim(),
+    counselorUid: matchedCounselor.uid,
+    counselorName: matchedCounselor.name,
+    counselorEmail: matchedCounselor.email,
+    counselorMemberId: matchedCounselor.memberId,
+    badgeIds: cleanBadgeIds,
+    badgeNames: cleanBadgeNames,
+    assignedBadgeIds: cleanBadgeIds,
+    assignedBadgeNames: cleanBadgeNames,
+    status: 'pending',
+    connectionMethod: 'member_id_request',
+    twoDeepVerified: false,
+    coAdults: [],
+    coAdultUids: [],
+    coAdultEmails: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await addDoc(collection(db, 'connectionRequests'), {
+    type: 'scout_counselor_request',
+    fromUid: params.scoutUid,
+    fromName: params.scoutName || 'Scout',
+    fromEmail: (params.scoutEmail || '').trim().toLowerCase(),
+    fromMemberId: (params.scoutMemberId || '').trim(),
+    toUid: matchedCounselor.uid,
+    scoutUid: params.scoutUid,
+    scoutMemberId: (params.scoutMemberId || '').trim(),
+    counselorUid: matchedCounselor.uid,
+    counselorName: matchedCounselor.name,
+    connectionId: docRef.id,
+    badgeIds: cleanBadgeIds,
+    badgeNames: cleanBadgeNames,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+
+  const badgeLabel = cleanBadgeNames.length > 0 ? ` for ${cleanBadgeNames.join(', ')}` : '';
+  await addDoc(collection(db, 'notifications'), {
+    recipientUid: matchedCounselor.uid,
+    type: 'connection_request',
+    title: 'New Scout Counselor Request',
+    message: `${params.scoutName || 'A Scout'} requested to connect with you as their Merit Badge Counselor${badgeLabel}.`,
+    read: false,
+    createdAt: serverTimestamp(),
+  });
+
+  return {
+    connectionId: docRef.id,
+    counselorName: matchedCounselor.name,
   };
 }
 

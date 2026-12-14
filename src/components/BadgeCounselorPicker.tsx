@@ -9,12 +9,20 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { UserCheck, CheckCircle2 } from 'lucide-react';
+import { UserCheck, CheckCircle2, X } from 'lucide-react';
 import { auth, db } from '../firebase/config';
 
 export interface BadgeCounselorPickerProps {
   badgeId: string;
   badgeName: string;
+}
+
+function getConnBadgeIds(c: any): string[] {
+  const raw = [
+    ...(Array.isArray(c?.assignedBadgeIds) ? c.assignedBadgeIds : []),
+    ...(Array.isArray(c?.badgeIds) ? c.badgeIds : []),
+  ];
+  return Array.from(new Set(raw.filter(Boolean)));
 }
 
 export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
@@ -37,9 +45,7 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
           .filter((c) => c.status === 'active' && c.counselorUid);
         setConnections(active);
 
-        const alreadyAssigned = active.find(
-          (c) => Array.isArray(c.assignedBadgeIds) && c.assignedBadgeIds.includes(badgeId)
-        );
+        const alreadyAssigned = active.find((c) => getConnBadgeIds(c).includes(badgeId));
         if (alreadyAssigned && !selectedConnId) {
           setSelectedConnId(alreadyAssigned.id);
         }
@@ -53,9 +59,7 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
     return null;
   }
 
-  const assignedConn = connections.find(
-    (c) => Array.isArray(c.assignedBadgeIds) && c.assignedBadgeIds.includes(badgeId)
-  );
+  const assignedConn = connections.find((c) => getConnBadgeIds(c).includes(badgeId));
 
   async function handleAssign() {
     const conn = connections.find((c) => c.id === selectedConnId);
@@ -64,15 +68,22 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
     setSaving(true);
     setSavedBanner(null);
     try {
-      const existing: string[] = Array.isArray(conn.assignedBadgeIds)
-        ? conn.assignedBadgeIds
+      const existingIds = getConnBadgeIds(conn);
+      const updatedIds = Array.from(new Set([...existingIds, badgeId]));
+      const existingNames: string[] = Array.isArray(conn.assignedBadgeNames)
+        ? conn.assignedBadgeNames
+        : Array.isArray(conn.badgeNames)
+        ? conn.badgeNames
         : [];
-      const updated = Array.from(new Set([...existing, badgeId]));
+      const updatedNames = Array.from(new Set([...existingNames, badgeName]));
 
       await setDoc(
         doc(db, 'counselorConnections', conn.id),
         {
-          assignedBadgeIds: updated,
+          assignedBadgeIds: updatedIds,
+          assignedBadgeNames: updatedNames,
+          badgeIds: updatedIds,
+          badgeNames: updatedNames,
           badgeId,
           badgeName,
           updatedAt: serverTimestamp(),
@@ -97,12 +108,48 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
         recipientUid: conn.counselorUid,
         type: 'badge_assigned',
         title: 'Scout Assigned Merit Badge',
-        message: (conn.scoutName || 'A Scout') + ' added you as their Merit Badge Counselor for ' + badgeName + '.',
+        message:
+          (conn.scoutName || 'A Scout') +
+          ' added you as their Merit Badge Counselor for ' +
+          badgeName +
+          '.',
         read: false,
         createdAt: serverTimestamp(),
       });
 
       setSavedBanner('Assigned ' + (conn.counselorName || 'Counselor') + ' to ' + badgeName + '.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUnassign(conn: any) {
+    if (!uid || !conn) return;
+    setSaving(true);
+    setSavedBanner(null);
+    try {
+      const updatedIds = getConnBadgeIds(conn).filter((id) => id !== badgeId);
+      const existingNames: string[] = Array.isArray(conn.assignedBadgeNames)
+        ? conn.assignedBadgeNames
+        : Array.isArray(conn.badgeNames)
+        ? conn.badgeNames
+        : [];
+      const updatedNames = existingNames.filter((n) => n !== badgeName);
+
+      await setDoc(
+        doc(db, 'counselorConnections', conn.id),
+        {
+          assignedBadgeIds: updatedIds,
+          assignedBadgeNames: updatedNames,
+          badgeIds: updatedIds,
+          badgeNames: updatedNames,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      setSelectedConnId('');
+      setSavedBanner('Removed ' + (conn.counselorName || 'Counselor') + ' from ' + badgeName + '.');
     } finally {
       setSaving(false);
     }
@@ -119,7 +166,7 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
             <div className="text-sm font-bold text-slate-900">Merit Badge Counselor</div>
             <div className="text-xs text-slate-500">
               {assignedConn
-                ? ('Assigned to ' + (assignedConn.counselorName || 'Merit Badge Counselor'))
+                ? 'Assigned to ' + (assignedConn.counselorName || 'Merit Badge Counselor')
                 : 'Add one of your linked Counselors to review this merit badge'}
             </div>
           </div>
@@ -144,8 +191,20 @@ export const BadgeCounselorPicker: React.FC<BadgeCounselorPickerProps> = ({
             onClick={() => void handleAssign()}
             className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            {saving ? 'Adding...' : assignedConn ? 'Update Counselor' : 'Add Counselor'}
+            {saving ? 'Saving...' : assignedConn ? 'Update Counselor' : 'Add Counselor'}
           </button>
+          {assignedConn && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleUnassign(assignedConn)}
+              title="Unassign Counselor from this badge"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Unlink</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
+  Award,
   Bell,
   Check,
   CheckCheck,
@@ -36,7 +37,13 @@ interface ConnectionRequestDoc {
   toUid: string;
   scoutUid?: string;
   scoutMemberId?: string;
+  counselorUid?: string;
+  counselorName?: string;
   connectionId?: string;
+  badgeId?: string;
+  badgeName?: string;
+  badgeIds?: string[];
+  badgeNames?: string[];
   status: 'pending' | 'active' | 'declined';
   createdAt?: any;
 }
@@ -57,6 +64,23 @@ function toMillis(ts: any): number {
   if (typeof ts === 'string') return Date.parse(ts) || 0;
   if (typeof ts.seconds === 'number') return ts.seconds * 1000;
   return 0;
+}
+
+function getRequestedBadges(req: ConnectionRequestDoc): Array<{ id: string; name: string }> {
+  const ids = Array.isArray(req.badgeIds)
+    ? req.badgeIds.filter(Boolean)
+    : req.badgeId
+    ? [req.badgeId]
+    : [];
+  const names = Array.isArray(req.badgeNames)
+    ? req.badgeNames.filter(Boolean)
+    : req.badgeName
+    ? [req.badgeName]
+    : [];
+  return ids.map((id, idx) => ({
+    id,
+    name: names[idx] || id.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+  }));
 }
 
 export function InboxPage() {
@@ -136,8 +160,11 @@ export function InboxPage() {
       const myFullName =
         [meData.firstName, meData.lastName].filter(Boolean).join(' ').trim() ||
         userEmail ||
-        'Scout';
+        'Member';
       const myMemberId = String(meData.memberId || req.scoutMemberId || '').trim();
+      const requestedBadges = getRequestedBadges(req);
+      const requestedBadgeIds = requestedBadges.map((b) => b.id);
+      const requestedBadgeNames = requestedBadges.map((b) => b.name);
 
       await updateDoc(doc(db, 'connectionRequests', req.id), {
         status: 'active',
@@ -164,8 +191,65 @@ export function InboxPage() {
           },
           { merge: true }
         );
+      } else if (req.type === 'scout_counselor_request' || req.type === 'counselor_badge_link') {
+        // Counselor accepting a Scout-initiated request
+        const targetConnId = req.connectionId || (uid + '_' + req.fromUid);
+        const existingSnap = await getDoc(doc(db, 'counselorConnections', targetConnId));
+        const existingData = existingSnap.exists() ? (existingSnap.data() as any) : {};
+        const mergedIds = Array.from(
+          new Set([
+            ...(Array.isArray(existingData.assignedBadgeIds) ? existingData.assignedBadgeIds : []),
+            ...(Array.isArray(existingData.badgeIds) ? existingData.badgeIds : []),
+            ...requestedBadgeIds,
+          ])
+        );
+        const mergedNames = Array.from(
+          new Set([
+            ...(Array.isArray(existingData.assignedBadgeNames) ? existingData.assignedBadgeNames : []),
+            ...(Array.isArray(existingData.badgeNames) ? existingData.badgeNames : []),
+            ...requestedBadgeNames,
+          ])
+        );
+
+        await setDoc(
+          doc(db, 'counselorConnections', targetConnId),
+          {
+            counselorUid: uid,
+            counselorName: myFullName,
+            counselorEmail: userEmail.trim().toLowerCase(),
+            counselorMemberId: myMemberId,
+            scoutUid: req.fromUid,
+            scoutName: req.fromName || 'Scout',
+            scoutMemberId: req.fromMemberId || req.scoutMemberId || '',
+            badgeIds: mergedIds,
+            badgeNames: mergedNames,
+            assignedBadgeIds: mergedIds,
+            assignedBadgeNames: mergedNames,
+            status: 'active',
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
       } else {
+        // Scout accepting a Counselor-initiated request
         const targetConnId = req.connectionId || (req.fromUid + '_' + uid);
+        const existingSnap = await getDoc(doc(db, 'counselorConnections', targetConnId));
+        const existingData = existingSnap.exists() ? (existingSnap.data() as any) : {};
+        const mergedIds = Array.from(
+          new Set([
+            ...(Array.isArray(existingData.assignedBadgeIds) ? existingData.assignedBadgeIds : []),
+            ...(Array.isArray(existingData.badgeIds) ? existingData.badgeIds : []),
+            ...requestedBadgeIds,
+          ])
+        );
+        const mergedNames = Array.from(
+          new Set([
+            ...(Array.isArray(existingData.assignedBadgeNames) ? existingData.assignedBadgeNames : []),
+            ...(Array.isArray(existingData.badgeNames) ? existingData.badgeNames : []),
+            ...requestedBadgeNames,
+          ])
+        );
+
         await setDoc(
           doc(db, 'counselorConnections', targetConnId),
           {
@@ -176,23 +260,45 @@ export function InboxPage() {
             scoutUid: uid,
             scoutName: myFullName,
             scoutMemberId: myMemberId,
+            badgeIds: mergedIds,
+            badgeNames: mergedNames,
+            assignedBadgeIds: mergedIds,
+            assignedBadgeNames: mergedNames,
             status: 'active',
             updatedAt: serverTimestamp(),
           },
           { merge: true }
         );
+
+        // Automatically link this Counselor to each requested merit badge on the Scout's profile
+        for (const badge of requestedBadges) {
+          await setDoc(
+            doc(db, 'users', uid, 'badges', badge.id),
+            {
+              badgeId: badge.id,
+              badgeName: badge.name,
+              counselorUid: req.fromUid,
+              counselorName: req.fromName || 'Merit Badge Counselor',
+              counselorConnectionId: targetConnId,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
       }
 
+      const badgeSuffix =
+        requestedBadgeNames.length > 0 ? ` (${requestedBadgeNames.join(', ')})` : '';
       await addDoc(collection(db, 'notifications'), {
         recipientUid: req.fromUid,
         type: 'connection_accepted',
         title: 'Connection Request Accepted',
-        message: myFullName + ' accepted your connection request.',
+        message: myFullName + ' accepted your connection request' + badgeSuffix + '.',
         read: false,
         createdAt: serverTimestamp(),
       });
 
-      setFeedback('Accepted request from ' + (req.fromName || 'member') + '.');
+      setFeedback('Accepted request from ' + (req.fromName || 'member') + badgeSuffix + '.');
     } catch (err: any) {
       setFeedback(err?.message || 'Could not accept connection request.');
     } finally {
@@ -293,12 +399,15 @@ export function InboxPage() {
           <div className="space-y-3">
             {requests.map((req) => {
               const isParent = req.type === 'parent_link';
+              const isScoutInitiated =
+                req.type === 'scout_counselor_request' || req.type === 'counselor_badge_link';
+              const requestedBadges = getRequestedBadges(req);
               return (
                 <div
                   key={req.id}
                   className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-4"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">
                         {req.fromName || req.fromEmail || 'Member'}
@@ -307,6 +416,10 @@ export function InboxPage() {
                         {isParent ? (
                           <>
                             <Users className="h-3 w-3" /> Parent / Guardian Request
+                          </>
+                        ) : isScoutInitiated ? (
+                          <>
+                            <Award className="h-3 w-3" /> Scout Connection Request
                           </>
                         ) : (
                           <>
@@ -326,8 +439,28 @@ export function InboxPage() {
                     <p className="text-xs text-slate-600">
                       {isParent
                         ? 'Wants to link as your Parent / Guardian for Two-Deep oversight.'
+                        : isScoutInitiated
+                        ? 'Wants to connect with you as their Merit Badge Counselor.'
+                        : requestedBadges.length > 0
+                        ? 'Wants to connect as your Merit Badge Counselor for the merit badge(s) below. Approving will automatically link them to those badge(s).'
                         : 'Wants to connect as a Merit Badge Counselor. Once accepted, you can assign them to any merit badge you have started.'}
                     </p>
+                    {requestedBadges.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Merit Badge{requestedBadges.length === 1 ? '' : 's'}:
+                        </span>
+                        {requestedBadges.map((b) => (
+                          <span
+                            key={b.id}
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+                          >
+                            <Award className="h-3 w-3 text-emerald-600" />
+                            {b.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

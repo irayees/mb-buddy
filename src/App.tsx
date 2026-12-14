@@ -50,13 +50,13 @@ function AuthenticatedRoutes() {
         <Route path="/badges/start" element={<StartBadgePage />} />
         <Route path="/badges/:badgeSlug" element={<BadgeWorkspacePage profile={profile} />} />
         <Route path="/library" element={<LibraryPage />} />
+        <Route path="/inbox" element={<InboxPage />} />
         <Route path="/resources" element={<ResourcesPage />} />
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
         <Route path="/admin" element={<AdminDashboardPage embedded />} />
         <Route path="/counselor" element={<CounselorPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-      <Route path="/inbox" element={<InboxPage />} />
       </Routes>
   );
 }

@@ -25,21 +25,60 @@ import { Award, CheckCircle2, Clock, FileText, Lock, Mail, Search, ShieldAlert, 
 import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, addDoc, collection, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
-import { addCopiedAdultToConnection, CO_ADULT_ROLE_OPTIONS, connectOrRequestScout, fetchScoutProgressDetails, removeConnection, removeCopiedAdultFromConnection, respondToConnectionRequest, subscribeUserConnections, type ScoutBadgeProgressSummary } from '../services/counselorService';
+import { addCopiedAdultToConnection, CO_ADULT_ROLE_OPTIONS, connectOrRequestScout, fetchScoutProgressDetails, removeConnection, removeCopiedAdultFromConnection, requestCounselorFromScout, respondToConnectionRequest, subscribeUserConnections, type ScoutBadgeProgressSummary } from '../services/counselorService';
 import type { CounselorConnection, ScoutProfile } from '../types/user';
+
+function getConnectionBadgeIds(conn: any): string[] {
+  const ids = new Set<string>();
+  if (Array.isArray(conn?.assignedBadgeIds)) {
+    conn.assignedBadgeIds.forEach((id: string) => id && ids.add(String(id)));
+  }
+  if (Array.isArray(conn?.badgeIds)) {
+    conn.badgeIds.forEach((id: string) => id && ids.add(String(id)));
+  }
+  if (typeof conn?.badgeId === 'string' && conn.badgeId.trim()) {
+    ids.add(conn.badgeId.trim());
+  }
+  return Array.from(ids);
+}
+
+function resolveBadgeNameFromCatalog(badgeId: string): string {
+  const found = RESOLVED_BADGE_OPTIONS.find((b) => b.id === badgeId);
+  if (found) return found.name;
+  return badgeId.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 function ScoutLinkedCounselorsSection({
   scoutUid,
   scoutName,
+  scoutEmail,
+  scoutMemberId,
 }: {
   scoutUid: string;
   scoutName: string;
+  scoutEmail?: string;
+  scoutMemberId?: string;
 }) {
   const [activeConnections, setActiveConnections] = useState<any[]>([]);
   const [startedBadges, setStartedBadges] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedCounselorByBadge, setSelectedCounselorByBadge] = useState<Record<string, string>>({});
   const [savingBadgeId, setSavingBadgeId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Request a Counselor form state
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [reqCounselorName, setReqCounselorName] = useState('');
+  const [reqCounselorIdOrEmail, setReqCounselorIdOrEmail] = useState('');
+  const [reqBadgeIds, setReqBadgeIds] = useState<string[]>([]);
+  const [reqBadgeSearch, setReqBadgeSearch] = useState('');
+  const [submittingReq, setSubmittingReq] = useState(false);
+  const [reqError, setReqError] = useState<string | null>(null);
+
+  // Inline Manage Badges editor per connected Counselor card
+  const [editingConnId, setEditingConnId] = useState<string | null>(null);
+  const [editingBadgeIds, setEditingBadgeIds] = useState<string[]>([]);
+  const [editingBadgeSearch, setEditingBadgeSearch] = useState('');
+  const [savingConnBadges, setSavingConnBadges] = useState(false);
 
   useEffect(() => {
     if (!scoutUid) return;
@@ -100,6 +139,146 @@ function ScoutLinkedCounselorsSection({
     };
   }, [scoutUid]);
 
+  const orderedScoutBadgeOptions = useMemo(() => {
+    const startedIds = new Set(startedBadges.map((b) => b.id));
+    const startedOpts = startedBadges.map((b) => ({
+      id: b.id,
+      name: b.name,
+      started: true,
+    }));
+    const restOpts = RESOLVED_BADGE_OPTIONS.filter((b) => !startedIds.has(b.id)).map((b) => ({
+      id: b.id,
+      name: b.name,
+      started: false,
+    }));
+    return [...startedOpts, ...restOpts];
+  }, [startedBadges]);
+
+  const filteredReqBadges = useMemo(() => {
+    const q = reqBadgeSearch.trim().toLowerCase();
+    if (!q) return orderedScoutBadgeOptions.slice(0, 40);
+    return orderedScoutBadgeOptions.filter((b) => b.name.toLowerCase().includes(q));
+  }, [orderedScoutBadgeOptions, reqBadgeSearch]);
+
+  const filteredEditBadges = useMemo(() => {
+    const q = editingBadgeSearch.trim().toLowerCase();
+    if (!q) return orderedScoutBadgeOptions.slice(0, 40);
+    return orderedScoutBadgeOptions.filter((b) => b.name.toLowerCase().includes(q));
+  }, [orderedScoutBadgeOptions, editingBadgeSearch]);
+
+  async function handleRequestCounselor(e: React.FormEvent) {
+    e.preventDefault();
+    setReqError(null);
+    setStatusMsg(null);
+    if (!reqCounselorName.trim() || !reqCounselorIdOrEmail.trim()) {
+      setReqError('Please enter the Counselor’s Name and their Member ID or Email.');
+      return;
+    }
+    setSubmittingReq(true);
+    try {
+      const badgeNames = reqBadgeIds.map(resolveBadgeNameFromCatalog);
+      const res = await requestCounselorFromScout({
+        scoutUid,
+        scoutName,
+        scoutEmail: scoutEmail || '',
+        scoutMemberId,
+        counselorNameInput: reqCounselorName.trim(),
+        counselorIdentifier: reqCounselorIdOrEmail.trim(),
+        badgeIds: reqBadgeIds,
+        badgeNames,
+      });
+      const badgeNote = badgeNames.length > 0 ? ` for ${badgeNames.join(', ')}` : '';
+      setStatusMsg(`Connection request sent to ${res.counselorName}${badgeNote}. They can approve it from their Inbox.`);
+      setReqCounselorName('');
+      setReqCounselorIdOrEmail('');
+      setReqBadgeIds([]);
+      setReqBadgeSearch('');
+      setShowRequestForm(false);
+    } catch (err: any) {
+      setReqError(err?.message || 'Unable to send connection request.');
+    } finally {
+      setSubmittingReq(false);
+    }
+  }
+
+  async function handleSaveConnectionBadges(conn: any) {
+    setSavingConnBadges(true);
+    setStatusMsg(null);
+    try {
+      const prevIds = getConnectionBadgeIds(conn);
+      const nextIds = Array.from(new Set(editingBadgeIds));
+      const nextNames = nextIds.map(resolveBadgeNameFromCatalog);
+
+      await setDoc(
+        doc(db, 'counselorConnections', conn.id),
+        {
+          assignedBadgeIds: nextIds,
+          assignedBadgeNames: nextNames,
+          badgeIds: nextIds,
+          badgeNames: nextNames,
+          ...(nextIds[0] ? { badgeId: nextIds[0], badgeName: nextNames[0] } : { badgeId: null, badgeName: null }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      const addedIds = nextIds.filter((id) => !prevIds.includes(id));
+      const removedIds = prevIds.filter((id) => !nextIds.includes(id));
+
+      await Promise.all(
+        nextIds.map((bId) =>
+          setDoc(
+            doc(db, 'users', scoutUid, 'badges', bId),
+            {
+              badgeId: bId,
+              badgeName: resolveBadgeNameFromCatalog(bId),
+              counselorUid: conn.counselorUid,
+              counselorName: conn.counselorName || 'Merit Badge Counselor',
+              counselorConnectionId: conn.id,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          ).catch(() => {})
+        )
+      );
+
+      await Promise.all(
+        removedIds.map((bId) =>
+          setDoc(
+            doc(db, 'users', scoutUid, 'badges', bId),
+            {
+              counselorUid: null,
+              counselorName: null,
+              counselorConnectionId: null,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          ).catch(() => {})
+        )
+      );
+
+      if (addedIds.length > 0 && conn.counselorUid) {
+        const addedNames = addedIds.map(resolveBadgeNameFromCatalog);
+        await addDoc(collection(db, 'notifications'), {
+          recipientUid: conn.counselorUid,
+          type: 'badge_assigned',
+          title: 'Scout Updated Merit Badges',
+          message: `${scoutName || 'A Scout'} linked you as their Merit Badge Counselor for ${addedNames.join(', ')}.`,
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      setStatusMsg(`Updated merit badges for ${conn.counselorName || 'Counselor'}.`);
+      setEditingConnId(null);
+      setEditingBadgeSearch('');
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Unable to save merit badges.');
+    } finally {
+      setSavingConnBadges(false);
+    }
+  }
+
   async function handleAssignCounselor(badge: { id: string; name: string }) {
     const connId = selectedCounselorByBadge[badge.id];
     const conn = activeConnections.find((c) => c.id === connId);
@@ -108,15 +287,17 @@ function ScoutLinkedCounselorsSection({
     setSavingBadgeId(badge.id);
     setStatusMsg(null);
     try {
-      const existingIds: string[] = Array.isArray(conn.assignedBadgeIds)
-        ? conn.assignedBadgeIds
-        : [];
+      const existingIds = getConnectionBadgeIds(conn);
       const updatedIds = Array.from(new Set([...existingIds, badge.id]));
+      const updatedNames = updatedIds.map(resolveBadgeNameFromCatalog);
 
       await setDoc(
         doc(db, 'counselorConnections', conn.id),
         {
           assignedBadgeIds: updatedIds,
+          assignedBadgeNames: updatedNames,
+          badgeIds: updatedIds,
+          badgeNames: updatedNames,
           badgeId: badge.id,
           badgeName: badge.name,
           updatedAt: serverTimestamp(),
@@ -156,11 +337,24 @@ function ScoutLinkedCounselorsSection({
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-5">
-      <div>
-        <h2 className="text-base font-bold text-slate-900">My Linked Merit Badge Counselors</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Once you accept a Counselor&apos;s request in your Inbox, assign them to any merit badge you have started.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">My Linked Merit Badge Counselors</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Request a Merit Badge Counselor or manage which merit badges each connected Counselor is working on with you.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setReqError(null);
+            setShowRequestForm((prev) => !prev);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+        >
+          <UserPlus className="h-3.5 w-3.5" />
+          <span>{showRequestForm ? 'Close Form' : 'Request a Counselor'}</span>
+        </button>
       </div>
 
       {statusMsg && (
@@ -169,44 +363,249 @@ function ScoutLinkedCounselorsSection({
         </div>
       )}
 
+      {showRequestForm && (
+        <form
+          onSubmit={handleRequestCounselor}
+          className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3.5"
+        >
+          <div className="text-sm font-bold text-slate-900">Request a Merit Badge Counselor</div>
+          <p className="text-xs text-slate-600">
+            Enter your Counselor&apos;s name and Member ID (or email) and select the merit badge(s) you want to work on together.
+          </p>
+          {reqError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {reqError}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Counselor Name *</label>
+              <input
+                type="text"
+                required
+                value={reqCounselorName}
+                onChange={(e) => setReqCounselorName(e.target.value)}
+                placeholder="e.g., Jordan Lee"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Counselor Member ID or Email *
+              </label>
+              <input
+                type="text"
+                required
+                value={reqCounselorIdOrEmail}
+                onChange={(e) => setReqCounselorIdOrEmail(e.target.value)}
+                placeholder="Member ID or counselor@example.com"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              Merit Badge(s) for This Request
+            </label>
+            {reqBadgeIds.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {reqBadgeIds.map((bId) => (
+                  <span
+                    key={bId}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+                  >
+                    {resolveBadgeNameFromCatalog(bId)}
+                    <button
+                      type="button"
+                      onClick={() => setReqBadgeIds((prev) => prev.filter((id) => id !== bId))}
+                      className="hover:text-emerald-950"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <input
+              type="text"
+              value={reqBadgeSearch}
+              onChange={(e) => setReqBadgeSearch(e.target.value)}
+              placeholder="Search merit badges..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+            <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {filteredReqBadges.map((b) => {
+                const checked = reqBadgeIds.includes(b.id);
+                return (
+                  <label
+                    key={b.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-slate-50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setReqBadgeIds((prev) =>
+                          prev.includes(b.id) ? prev.filter((id) => id !== b.id) : [...prev, b.id]
+                        )
+                      }
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                    />
+                    <span className="truncate text-slate-800">{b.name}</span>
+                    {b.started && (
+                      <span className="ml-auto shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        Started
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRequestForm(false)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submittingReq}
+              className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {submittingReq ? 'Sending...' : 'Send Request'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {activeConnections.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-6 text-center space-y-2">
           <p className="text-sm font-semibold text-slate-800">No linked Counselors yet</p>
           <p className="text-xs text-slate-500">
-            Share your Scouting America Member ID and name with your Counselor, then approve their request in your Inbox.
+            Click <span className="font-semibold text-slate-700">Request a Counselor</span> above, or share your Scouting America Member ID and name with your Counselor and approve their request in your Inbox.
           </p>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {activeConnections.map((c) => (
-              <div key={c.id} className="rounded-xl border border-slate-200 p-4">
-                <div className="text-sm font-bold text-slate-900">
-                  {c.counselorName || 'Merit Badge Counselor'}
-                </div>
-                {c.counselorMemberId && (
-                  <div className="mt-0.5 text-xs text-slate-500">
-                    Member ID #{c.counselorMemberId}
+            {activeConnections.map((c) => {
+              const linkedIds = getConnectionBadgeIds(c);
+              const isEditing = editingConnId === c.id;
+              return (
+                <div key={c.id} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {c.counselorName || 'Merit Badge Counselor'}
+                      </div>
+                      {c.counselorMemberId && (
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          Member ID #{c.counselorMemberId}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isEditing) {
+                          setEditingConnId(null);
+                          setEditingBadgeSearch('');
+                        } else {
+                          setEditingConnId(c.id);
+                          setEditingBadgeIds(linkedIds);
+                          setEditingBadgeSearch('');
+                        }
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      {isEditing ? 'Close' : 'Manage Badges'}
+                    </button>
                   </div>
-                )}
-                {Array.isArray(c.assignedBadgeIds) && c.assignedBadgeIds.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {c.assignedBadgeIds.map((bId: string) => {
-                      const bName =
-                        RESOLVED_BADGE_OPTIONS.find((b) => b.id === bId)?.name || bId;
-                      return (
+
+                  {linkedIds.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {linkedIds.map((bId: string) => (
                         <span
                           key={bId}
                           className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
                         >
-                          {bName}
+                          {resolveBadgeNameFromCatalog(bId)}
                         </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">No merit badges linked yet.</p>
+                  )}
+
+                  {isEditing && (
+                    <div className="border-t border-slate-100 pt-2.5 space-y-2">
+                      <input
+                        type="text"
+                        value={editingBadgeSearch}
+                        onChange={(e) => setEditingBadgeSearch(e.target.value)}
+                        placeholder="Search merit badges to link..."
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      />
+                      <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50 p-1.5 space-y-1">
+                        {filteredEditBadges.map((b) => {
+                          const checked = editingBadgeIds.includes(b.id);
+                          return (
+                            <label
+                              key={b.id}
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-white"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setEditingBadgeIds((prev) =>
+                                    prev.includes(b.id)
+                                      ? prev.filter((id) => id !== b.id)
+                                      : [...prev, b.id]
+                                  )
+                                }
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                              />
+                              <span className="truncate text-slate-800">{b.name}</span>
+                              {b.started && (
+                                <span className="ml-auto shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                  Started
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingConnId(null);
+                            setEditingBadgeSearch('');
+                          }}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingConnBadges}
+                          onClick={() => void handleSaveConnectionBadges(c)}
+                          className="rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {savingConnBadges ? 'Saving...' : 'Save Badges'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="border-t border-slate-100 pt-4 space-y-3">
@@ -220,10 +619,8 @@ function ScoutLinkedCounselorsSection({
             ) : (
               <div className="space-y-2.5">
                 {startedBadges.map((badge) => {
-                  const currentConn = activeConnections.find(
-                    (c) =>
-                      Array.isArray(c.assignedBadgeIds) &&
-                      c.assignedBadgeIds.includes(badge.id)
+                  const currentConn = activeConnections.find((c) =>
+                    getConnectionBadgeIds(c).includes(badge.id)
                   );
                   return (
                     <div
@@ -361,9 +758,28 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
   };
   const [firstNameInput, setFirstNameInput] = useState('');
   const [lastNameInput, setLastNameInput] = useState('');
+  const [selectedRequestBadgeIds, setSelectedRequestBadgeIds] = useState<string[]>([]);
+  const [requestBadgeSearch, setRequestBadgeSearch] = useState('');
+  const [showAllRequestBadges, setShowAllRequestBadges] = useState(false);
   const [submittingAdd, setSubmittingAdd] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
+
+  const counselorTaughtBadgeOptions = useMemo(() => {
+    const raw = Array.isArray(profile?.taughtBadges) ? profile.taughtBadges : [];
+    return raw
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      .map((id) => ({
+        id,
+        name: resolveBadgeNameFromCatalog(id),
+      }));
+  }, [profile?.taughtBadges]);
+
+  const filteredCatalogRequestBadges = useMemo(() => {
+    const q = requestBadgeSearch.trim().toLowerCase();
+    if (!q) return RESOLVED_BADGE_OPTIONS.slice(0, 45);
+    return RESOLVED_BADGE_OPTIONS.filter((b) => b.name.toLowerCase().includes(q));
+  }, [requestBadgeSearch]);
 
   // Connections list
   const [connections, setConnections] = useState<CounselorConnection[]>([]);
@@ -478,6 +894,8 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     setSubmittingAdd(true);
 
     try {
+      const badgeIds = selectedRequestBadgeIds;
+      const badgeNames = badgeIds.map(resolveBadgeNameFromCatalog);
       await connectOrRequestScout({
         counselorUid: user.uid,
         counselorName,
@@ -486,6 +904,8 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
         memberId: cleanMemberId,
         firstName: cleanFirstName,
         lastName: lastNameInput.trim(),
+        badgeIds,
+        badgeNames,
       });
 
       setAddSuccess(
@@ -495,6 +915,9 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
       setMemberIdInput('');
       setFirstNameInput('');
       setLastNameInput('');
+      setSelectedRequestBadgeIds([]);
+      setRequestBadgeSearch('');
+      setShowAllRequestBadges(false);
     } catch (err: any) {
       setAddError(
         err?.message ||
@@ -620,7 +1043,12 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
 
       {/* Scout Section */}
       {effectivePageRole === 'scout' && user?.uid && (
-        <ScoutLinkedCounselorsSection scoutUid={user.uid} scoutName={counselorName} />
+        <ScoutLinkedCounselorsSection
+          scoutUid={user.uid}
+          scoutName={counselorName}
+          scoutEmail={user.email || ''}
+          scoutMemberId={profile?.memberId}
+        />
       )}
 
       {/* Parent / Guardian Section */}
@@ -648,6 +1076,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
           <CounselorBadgesSelector
             uid={user.uid}
             badgeOptions={RESOLVED_BADGE_OPTIONS}
+            initialSelectedBadges={profile?.taughtBadges || []}
           />
         </div>
       )}
@@ -767,6 +1196,115 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
               </div>
             </div>
 
+            {/* Merit Badge(s) for This Request */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800">
+                    Merit Badge(s) for This Connection
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Choose which merit badge(s) you will counsel for this Scout. They will see these on the Inbox approval card.
+                  </p>
+                </div>
+                {counselorTaughtBadgeOptions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRequestBadges((prev) => !prev)}
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                  >
+                    {showAllRequestBadges ? 'Show my registered badges only' : 'Browse all merit badges'}
+                  </button>
+                )}
+              </div>
+
+              {selectedRequestBadgeIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedRequestBadgeIds.map((bId) => (
+                    <span
+                      key={bId}
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+                    >
+                      {resolveBadgeNameFromCatalog(bId)}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedRequestBadgeIds((prev) => prev.filter((id) => id !== bId))
+                        }
+                        className="hover:text-emerald-950"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {counselorTaughtBadgeOptions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {counselorTaughtBadgeOptions.map((b) => {
+                    const active = selectedRequestBadgeIds.includes(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedRequestBadgeIds((prev) =>
+                            prev.includes(b.id) ? prev.filter((id) => id !== b.id) : [...prev, b.id]
+                          )
+                        }
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          active
+                            ? 'bg-emerald-700 text-white'
+                            : 'border border-slate-200 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {b.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(counselorTaughtBadgeOptions.length === 0 || showAllRequestBadges) && (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={requestBadgeSearch}
+                    onChange={(e) => setRequestBadgeSearch(e.target.value)}
+                    placeholder="Search all merit badges..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+                  />
+                  <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                    {filteredCatalogRequestBadges.map((b) => {
+                      const checked = selectedRequestBadgeIds.includes(b.id);
+                      return (
+                        <label
+                          key={b.id}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-slate-50"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedRequestBadgeIds((prev) =>
+                                prev.includes(b.id)
+                                  ? prev.filter((id) => id !== b.id)
+                                  : [...prev, b.id]
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                          />
+                          <span className="truncate text-slate-800">{b.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-end pt-1">
               <button
                 type="submit"
@@ -865,6 +1403,25 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                             </span>
                           )}
                         </div>
+
+                        {(() => {
+                          const connBadgeIds = getConnectionBadgeIds(conn);
+                          if (connBadgeIds.length === 0) return null;
+                          return (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-semibold text-slate-500">Merit Badges:</span>
+                              {connBadgeIds.map((bId) => (
+                                <span
+                                  key={bId}
+                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70"
+                                >
+                                  <Award className="h-3 w-3" />
+                                  {resolveBadgeNameFromCatalog(bId)}
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">

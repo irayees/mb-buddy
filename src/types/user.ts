@@ -53,6 +53,9 @@ export interface CounselorConnection {
   counselorEmail: string;
   counselorMemberId?: string;
   badgeIds?: string[];
+  badgeNames?: string[];
+  assignedBadgeIds?: string[];
+  assignedBadgeNames?: string[];
   status: 'pending' | 'active' | 'declined';
   connectionMethod: 'instant_name_match' | 'member_id_request';
   twoDeepVerified: boolean;
@@ -106,6 +109,7 @@ export interface ScoutProfile {
   troopNumber?: string;
   council?: string;
   memberId?: string;
+  taughtBadges?: string[];
   onboardingCompleted: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
