@@ -54,7 +54,12 @@ export function CounselorPage() {
     return () => unsub();
   }, [user?.uid]);
 
-  const isCounselorRole = profile?.role === 'counselor';
+  const isAdminUser = Boolean(
+    profile?.role === 'admin' ||
+    (profile as any)?.isAdmin === true ||
+    auth.currentUser?.email?.toLowerCase() === 'admin@mb-buddy.web.app'
+  );
+  const isCounselorRole = isAdminUser || (profile?.role === 'counselor');
 
   // Add Scout form state
   const [memberIdInput, setMemberIdInput] = useState('');
@@ -76,7 +81,7 @@ export function CounselorPage() {
     (profile?.firstName ?? '').trim() && (profile?.lastName ?? '').trim()
   );
   const hasMemberId = Boolean((profile?.memberId ?? '').trim());
-  const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
+const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
 
   const handleSaveCounselorCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -718,7 +723,7 @@ export function CounselorPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {isScoutHere && conn.status === 'pending' ? (
+                    {(isAdminUser || isScoutHere ) && conn.status === 'pending' ? (
                       <>
                         <button
                           type="button"
@@ -796,9 +801,7 @@ export function CounselorPage() {
                     {scoutBadges.map((b) => {
                       const active = activeInspectedBadge?.badgeId === b.badgeId;
                       
-  const isAdminUser = Boolean(isAdminHook || profile?.role === 'admin' || (profile as any)?.isAdmin === true);
-
-  return (
+return (
                         <button
                           key={b.badgeId}
                           type="button"
