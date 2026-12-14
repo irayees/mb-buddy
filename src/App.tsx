@@ -1,3 +1,4 @@
+import { AdminRolePreviewProvider } from './contexts/AdminRolePreviewContext';
 import { CounselorPage } from './pages/CounselorPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { SharedWorkbookPage } from './pages/SharedWorkbookPage';
@@ -60,10 +61,12 @@ function AuthenticatedRoutes() {
 
 export default function App() {
   return (
+    <AdminRolePreviewProvider>
     <AuthProvider>
       <BrowserRouter basename={import.meta.env.BASE_URL}>
         <AuthenticatedRoutes />
       </BrowserRouter>
     </AuthProvider>
+      </AdminRolePreviewProvider>
   );
 }

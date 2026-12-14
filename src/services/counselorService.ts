@@ -44,7 +44,9 @@ export async function findScoutByMemberId(memberId: string): Promise<MatchedScou
   const cleanId = memberId.trim();
   if (!cleanId) return null;
 
-  const q = query(collection(db, 'users'), where('memberId', '==', cleanId));
+  const q = query(
+    collection(db, 'users'),
+    where('isHiddenAdmin', '==', false), where('memberId', '==', cleanId));
   const snap = await getDocs(q);
 
   for (const docSnap of snap.docs) {
@@ -255,7 +257,9 @@ export async function addCopiedAdultToConnection(params: {
   // Check if this adult already has an account in users collection so we can link their uid & send an inbox alert
   let matchedUid: string | undefined;
   try {
-    const userQ = query(collection(db, 'users'), where('email', '==', cleanEmail));
+    const userQ = query(
+    collection(db, 'users'),
+    where('isHiddenAdmin', '==', false), where('email', '==', cleanEmail));
     const userSnap = await getDocs(userQ);
     if (!userSnap.empty) {
       matchedUid = userSnap.docs[0].id;

@@ -42,13 +42,34 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return request.auth != null && request.auth.token.admin == true;
+      return request.auth != null && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        request.auth.token.email == 'admin@mb-buddy.web.app'
+      );
     }
 
     // Admin oversight of account metadata only (private requirement responses remain blocked)
     match /users/{userId} {
-      allow get, list, update, delete: if isAdmin();
-      allow update: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow get: if request.auth != null && (
+        request.auth.uid == userId ||
+        isAdmin() ||
+        resource.data.isHiddenAdmin == false
+      );
+      allow list: if request.auth != null && (
+        isAdmin() ||
+        resource.data.isHiddenAdmin == false
+      );
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (
+          request.auth.uid == userId &&
+          request.resource.data.role != 'admin' &&
+          request.resource.data.isAdmin != true &&
+          request.resource.data.isHiddenAdmin != true
+        )
+      );
+      allow delete: if isAdmin();
     }
 
     match /{path=**}/enrollments/{enrollmentId} {

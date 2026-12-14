@@ -1,3 +1,4 @@
+import { useAdminRolePreview, type PreviewRole } from '../contexts/AdminRolePreviewContext';
 import { useEffect, useState } from 'react';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -16,6 +17,7 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const { isAdmin } = useIsAdmin();
+  const { previewRole, setPreviewRole } = useAdminRolePreview();
   const [currentUid, setCurrentUid] = useState<string | null>(() => getAuth().currentUser?.uid ?? null);
   const [profile, setProfile] = useState<any>(null);
 
@@ -36,15 +38,19 @@ export function AppShell() {
     });
     return () => unsub();
   }, [currentUid]);
+  const effectiveRole: PreviewRole = isAdmin
+    ? previewRole
+    : ((profile?.role as PreviewRole) || 'scout');
   const showCounselorTab =
-    profile?.role === 'counselor' ||
-    profile?.role === 'parent' ||
-    profile?.role === 'other' ||
-    isAdmin;
+    effectiveRole === 'admin' ||
+    effectiveRole === 'counselor' ||
+    effectiveRole === 'parent' ||
+    effectiveRole === 'other';
+  const showAdminTab = isAdmin && effectiveRole === 'admin';
   const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = [
     ...NAV_ITEMS,
     ...(showCounselorTab ? [{ to: '/counselor', label: 'Counselor', icon: UserCheck }] : []),
-    ...(isAdmin ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
+    ...(showAdminTab ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
   ];
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
@@ -77,6 +83,38 @@ export function AppShell() {
       </aside>
 
       <main className="flex-1 md:pl-60 pb-24 md:pb-10">
+        {isAdmin && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-950 shadow-xs">
+            <div className="flex items-center gap-2 font-semibold">
+              <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
+              <span>Admin UI Role Preview:</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'admin', label: 'Admin (Full)' },
+                  { id: 'scout', label: 'Scout' },
+                  { id: 'counselor', label: 'Counselor' },
+                  { id: 'parent', label: 'Parent' },
+                  { id: 'other', label: 'Other' },
+                ] as Array<{ id: PreviewRole; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPreviewRole(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                    previewRole === opt.id
+                      ? 'bg-amber-900 text-white shadow-xs'
+                      : 'bg-white/80 text-amber-900 hover:bg-amber-200/70'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <PlatformNoticeBanner />
         <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
           <Outlet />

@@ -1,3 +1,5 @@
+import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
+import { useIsAdmin } from '../hooks/useIsAdmin';
 import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
 import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import { useState } from 'react';
@@ -14,6 +16,7 @@ export function ProfilePage({
   profile: ScoutProfile;
   onSaved: () => Promise<void>;
 }) {
+  const { isAdmin } = useIsAdmin();
   const [firstName, setFirstName] = useState(profile.firstName);
   const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
   const [copiedMemberId, setCopiedMemberId] = useState(false);
@@ -29,7 +32,9 @@ export function ProfilePage({
     setStatus('saving');
     await saveScoutProfile(profile.uid, {
       firstName: firstName.trim(),
-        role,
+        role: isAdmin || profile?.role === 'admin' ? 'admin' : role,
+        isAdmin: isAdmin || profile?.isAdmin === true ? true : undefined,
+        isHiddenAdmin: isAdmin || profile?.isHiddenAdmin === true ? true : false,
         memberId: (memberId ?? '').trim() || undefined,
       lastName: (lastName ?? '').trim() || undefined,
       troopNumber: (troopNumber ?? '').trim() || undefined,

@@ -1,4 +1,4 @@
-export type UserRole = 'scout' | 'counselor' | 'parent' | 'other';
+export type UserRole = 'scout' | 'counselor' | 'parent' | 'other' | 'admin';
 
 export const USER_ROLE_OPTIONS: Array<{
   value: UserRole;
@@ -97,6 +97,8 @@ export interface InboxNotification {
 
 export interface ScoutProfile {
   role?: UserRole;
+  isAdmin?: boolean;
+  isHiddenAdmin?: boolean;
   uid: string;
   firstName: string;
   lastName?: string;
