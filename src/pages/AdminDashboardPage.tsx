@@ -1821,6 +1821,23 @@ useEffect(() => {
               )}
 
               <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Account Type / Role
+                </label>
+                <select
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value as any)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                >
+                  <option value="scout">Scout</option>
+                  <option value="counselor">Counselor (Merit Badge Counselor)</option>
+                  <option value="parent">Parent / Guardian</option>
+                  <option value="other">Adult Leader (Other Adult)</option>
+                  <option value="admin">Admin (Full Platform Access)</option>
+                </select>
+              </div>
+
+              <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-700">First Name *</label>
                   <button

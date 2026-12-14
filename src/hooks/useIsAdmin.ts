@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '../firebase/config';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db } from '../firebase/config';
+
+const PRIMARY_ADMIN_EMAIL = 'admin@mb-buddy.web.app';
 
 export function useIsAdmin() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -8,27 +11,62 @@ export function useIsAdmin() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (!currentUser) {
+    let unsubProfile: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
+
+      if (!firebaseUser) {
         setIsAdmin(false);
         setChecking(false);
         return;
       }
+
+      const isPrimaryAdminEmail =
+        (firebaseUser.email ?? '').toLowerCase() === PRIMARY_ADMIN_EMAIL;
+
+      let hasAdminClaim = false;
       try {
-        let tokenResult = await currentUser.getIdTokenResult();
-        if (tokenResult.claims.admin !== true && currentUser.email === 'admin@mb-buddy.web.app') {
-          tokenResult = await currentUser.getIdTokenResult(true);
-        }
-        setIsAdmin(tokenResult.claims.admin === true);
+        const token = await firebaseUser.getIdTokenResult();
+        hasAdminClaim =
+          token.claims?.admin === true || token.claims?.role === 'admin';
       } catch {
-        setIsAdmin(false);
-      } finally {
+        hasAdminClaim = false;
+      }
+
+      if (isPrimaryAdminEmail || hasAdminClaim) {
+        setIsAdmin(true);
         setChecking(false);
       }
+
+      unsubProfile = onSnapshot(
+        doc(db, 'users', firebaseUser.uid),
+        (snap) => {
+          const data = snap.exists() ? snap.data() : null;
+          const hasProfileAdmin =
+            data?.role === 'admin' ||
+            data?.isAdmin === true ||
+            data?.isHiddenAdmin === true;
+          setIsAdmin(Boolean(isPrimaryAdminEmail || hasAdminClaim || hasProfileAdmin));
+          setChecking(false);
+        },
+        () => {
+          setIsAdmin(Boolean(isPrimaryAdminEmail || hasAdminClaim));
+          setChecking(false);
+        }
+      );
     });
-    return () => unsub();
+
+    return () => {
+      unsubAuth();
+      if (unsubProfile) unsubProfile();
+    };
   }, []);
 
-  return { user, isAdmin, checking };
+  return { user, isAdmin, checking, loading: checking };
 }

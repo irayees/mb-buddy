@@ -34,7 +34,7 @@ export function ProfilePage({
     setStatus('saving');
     await saveScoutProfile(profile.uid, {
       firstName: firstName.trim(),
-        role: isAdmin || profile?.role === 'admin' ? 'admin' : role,
+        role: isAdmin ? 'admin' : role,
         isAdmin: isAdmin || profile?.isAdmin === true ? true : undefined,
         isHiddenAdmin: isAdmin || profile?.isHiddenAdmin === true ? true : false,
         memberId: (memberId ?? '').trim() || undefined,
@@ -57,30 +57,62 @@ export function ProfilePage({
         onSubmit={handleSave}
         className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
       >
-          <div className="space-y-2">
-            <label className="block text-sm font-semibold text-slate-800">Account Role</label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {USER_ROLE_OPTIONS.map((opt) => {
-                const active = (isAdmin ? activeRole : role) === opt.value;
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="block text-sm font-medium text-slate-700">
+                Account Role
+              </label>
+              {isAdmin && (
+                <span className="text-xs font-medium text-emerald-700">
+                  Admin Role Switcher
+                </span>
+              )}
+            </div>
+            <div
+              className={`mt-2 grid grid-cols-1 gap-2.5 ${
+                isAdmin ? 'sm:grid-cols-2 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-4'
+              }`}
+            >
+              {(isAdmin
+                ? [
+                    { value: 'admin', label: 'Admin', desc: 'Full Platform Access' },
+                    { value: 'scout', label: 'Scout', desc: 'Scout' },
+                    { value: 'counselor', label: 'Counselor', desc: 'Merit Badge Counselor' },
+                    { value: 'parent', label: 'Parent', desc: 'Parent / Guardian' },
+                    { value: 'other', label: 'Adult Leader', desc: 'Other Adult Leader' },
+                  ]
+                : [
+                    { value: 'scout', label: 'Scout', desc: 'Scout' },
+                    { value: 'counselor', label: 'Counselor', desc: 'Merit Badge Counselor' },
+                    { value: 'parent', label: 'Parent', desc: 'Parent / Guardian' },
+                    { value: 'other', label: 'Adult Leader', desc: 'Other Adult Leader' },
+                  ]
+              ).map((item) => {
+                const activeRole = isAdmin ? previewRole || 'admin' : role;
+                const isSelected = activeRole === item.value;
                 return (
                   <button
-                    key={opt.value}
+                    key={item.value}
                     type="button"
                     onClick={() => {
-                    if (isAdmin) {
-                      setPreviewRole(opt.value as any);
-                    } else {
-                      setRole(opt.value as UserRole);
-                    }
-                  }}
-                    className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
-                      active
-                        ? 'border-emerald-600 bg-emerald-50/80 text-emerald-950 ring-1 ring-emerald-600'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      if (isAdmin) {
+                        if (item.value === 'admin') {
+                          setPreviewRole('admin');
+                        } else {
+                          setPreviewRole(item.value as UserRole);
+                        }
+                      } else {
+                        setRole(item.value as UserRole);
+                      }
+                    }}
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      isSelected
+                        ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
-                    <div className="text-xs font-semibold">{opt.shortLabel}</div>
-                    <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{opt.label}</div>
+                    <div className="text-sm font-semibold text-slate-900">{item.label}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">{item.desc}</div>
                   </button>
                 );
               })}
@@ -89,8 +121,7 @@ export function ProfilePage({
 
           <div>
             <label htmlFor="profile-member-id" className="block text-sm font-medium text-slate-700">
-              Scouting America Member ID
-            </label>
+              Scouting America Member ID {role === 'counselor' ? <span className="text-rose-600">*</span> : <span className="text-slate-400">(optional)</span>}</label>
             <div className="mt-1 flex gap-2">
               <input
                 id="profile-member-id"
@@ -125,25 +156,7 @@ export function ProfilePage({
               )}
             </div>
           </div>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm font-medium text-slate-700">
-            First name
-            <input
-              type="text"
-              required
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-700">Last name <span className="text-slate-400 font-normal">(optional)</span><input
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-            />
-          </label>
-        </div>
+        
 
         <label className="block text-sm font-medium text-slate-700">Troop number <span className="text-slate-400 font-normal">(optional)</span><input
             type="text"

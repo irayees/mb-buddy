@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import type {
   CoAdultParticipant,
   CounselorConnection,
@@ -141,6 +141,13 @@ export async function connectOrRequestScout(params: {
   const status: 'active' | 'pending' = isInstantMatch ? 'active' : 'pending';
   const connectionMethod = isInstantMatch ? 'instant_name_match' : 'member_id_request';
 
+  if (auth.currentUser?.uid) {
+    const meSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+    const me = meSnap.exists() ? meSnap.data() : null;
+    if (!me?.firstName?.trim() || !me?.lastName?.trim() || !me?.memberId?.trim()) {
+      throw new Error('Counselor full name and Scouting America Member ID are required before sending a request to a Scout.');
+    }
+  }
   const docRef = await addDoc(collection(db, 'counselorConnections'), {
     scoutUid: scout.uid,
     scoutName: scoutFullName,

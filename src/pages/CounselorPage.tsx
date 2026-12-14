@@ -18,8 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase/config';
 import {
   addCopiedAdultToConnection,
   CO_ADULT_ROLE_OPTIONS,
@@ -57,6 +57,53 @@ export function CounselorPage() {
 
   // Add Scout form state
   const [memberIdInput, setMemberIdInput] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [quickFirstName, setQuickFirstName] = useState('');
+  const [quickLastName, setQuickLastName] = useState('');
+  const [quickMemberId, setQuickMemberId] = useState('');
+  const [savingCredentials, setSavingCredentials] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setQuickFirstName((profile.firstName ?? '').trim());
+      setQuickLastName((profile.lastName ?? '').trim());
+      setQuickMemberId((profile.memberId ?? '').trim());
+    }
+  }, [profile]);
+
+  const hasFullName = Boolean(
+    (profile?.firstName ?? '').trim() && (profile?.lastName ?? '').trim()
+  );
+  const hasMemberId = Boolean((profile?.memberId ?? '').trim());
+  const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
+
+  const handleSaveCounselorCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetUid = auth.currentUser?.uid || profile?.uid;
+    if (!targetUid) return;
+    if (!quickFirstName.trim() || !quickLastName.trim()) {
+      setError('Please enter both your First Name and Last Name.');
+      return;
+    }
+    if (!quickMemberId.trim()) {
+      setError('Please enter your Scouting America Member ID.');
+      return;
+    }
+    setSavingCredentials(true);
+    setError('');
+    try {
+      await updateDoc(doc(db, 'users', targetUid), {
+        firstName: quickFirstName.trim(),
+        lastName: quickLastName.trim(),
+        memberId: quickMemberId.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save counselor details.');
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
   const [firstNameInput, setFirstNameInput] = useState('');
   const [lastNameInput, setLastNameInput] = useState('');
   const [submittingAdd, setSubmittingAdd] = useState(false);
@@ -254,7 +301,55 @@ export function CounselorPage() {
             <span className="font-semibold text-slate-700">Member ID only</span> to send a connection request to the Scout.
           </p>
 
-          <form onSubmit={handleAddScout} className="mt-4 space-y-4">
+          {!hasRequiredCounselorCredentials && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">
+            Required Before Sending Scout Requests
+          </p>
+          <p className="mt-1 text-xs text-amber-800">
+            Merit Badge Counselors must enter their full name (first and last name) and Scouting America Member ID before sending a request to a Scout.
+          </p>
+          {error && (
+            <p className="mt-2 text-xs font-medium text-rose-700">{error}</p>
+          )}
+          <form onSubmit={handleSaveCounselorCredentials} className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <input
+              type="text"
+              required
+              value={quickFirstName}
+              onChange={(e) => setQuickFirstName(e.target.value)}
+              placeholder="First Name *"
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+            <input
+              type="text"
+              required
+              value={quickLastName}
+              onChange={(e) => setQuickLastName(e.target.value)}
+              placeholder="Last Name *"
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+            <input
+              type="text"
+              required
+              value={quickMemberId}
+              onChange={(e) => setQuickMemberId(e.target.value)}
+              placeholder="Scouting America Member ID *"
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+            <div className="sm:col-span-3 flex justify-end">
+              <button
+                type="submit"
+                disabled={savingCredentials || !hasRequiredCounselorCredentials}
+                className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {savingCredentials ? 'Saving...' : 'Save Name & Member ID'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      <form onSubmit={handleAddScout} className="mt-4 space-y-4">
             {addError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
                 {addError}

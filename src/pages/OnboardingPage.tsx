@@ -12,6 +12,7 @@ interface OnboardingPageProps {
 
 export function OnboardingPage({ existingProfile, onComplete }: OnboardingPageProps) {
   const { user } = useAuth();
+  const [error, setError] = useState<string | null>(null);
   const [firstName, setFirstName] = useState(existingProfile?.firstName ?? '');
   const [role, setRole] = useState<UserRole>(() => {
     const saved = localStorage.getItem('mb_buddy_pending_role');
@@ -27,6 +28,16 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (role === 'counselor') {
+      if (!firstName.trim() || !(lastName ?? '').trim()) {
+        setError('Full name (first and last name) is required for Merit Badge Counselors.');
+        return;
+      }
+      if (!memberId.trim()) {
+        setError('Scouting America Member ID is required for Merit Badge Counselors.');
+        return;
+      }
+    }
     if (!user) return;
     setSaving(true);
     try {
@@ -56,6 +67,11 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-5"
       >
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+              {error}
+            </div>
+          )}
           <div className="space-y-2">
             <label className="block text-sm font-semibold text-slate-800">
               Account Role *
@@ -84,8 +100,7 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
 
           <div>
             <label htmlFor="onboarding-member-id" className="block text-sm font-medium text-slate-700">
-              Scouting America Member ID {role === 'scout' ? '(Recommended for Counselor lookup)' : '(Optional)'}
-            </label>
+              Scouting America Member ID {role === 'counselor' ? <span className="text-rose-600">*</span> : <span className="text-slate-400">(optional)</span>}</label>
             <input
               id="onboarding-member-id"
               type="text"
@@ -107,25 +122,7 @@ export function OnboardingPage({ existingProfile, onComplete }: OnboardingPagePr
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm font-medium text-slate-700">
-            First name
-            <input
-              type="text"
-              required
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-700">Last name <span className="text-slate-400 font-normal">(optional)</span><input
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-            />
-          </label>
-        </div>
+        
 
         <label className="block text-sm font-medium text-slate-700">Troop number <span className="text-slate-400 font-normal">(optional)</span><input
             type="text"
