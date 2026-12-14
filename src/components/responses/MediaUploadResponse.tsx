@@ -5,6 +5,7 @@ import {
   uploadRequirementAttachment,
 } from '../../services/storageService';
 import { AttachmentMetadata } from '../../types/badge';
+import { sanitizeHttpsUrl } from '../../utils/urlSanitizer';
 
 interface MediaUploadResponseProps {
   uid: string;
@@ -111,9 +112,9 @@ export function MediaUploadResponse({
                 key={item.id}
                 className="rounded-xl border border-slate-200 bg-white p-3 space-y-2"
               >
-                {isImage ? (
+                {isImage && sanitizeHttpsUrl(item.downloadUrl) ? (
                   <img
-                    src={item.downloadUrl}
+                    src={sanitizeHttpsUrl(item.downloadUrl)!}
                     alt={item.caption || item.filename}
                     className="max-h-56 w-auto mx-auto rounded-lg object-contain"
                   />

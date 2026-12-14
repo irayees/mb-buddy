@@ -102,7 +102,12 @@ export function AppShell() {
     effectiveRole === 'counselor' ||
     effectiveRole === 'parent' ||
     effectiveRole === 'other';
-  const showAdminTab = isAdmin && effectiveRole === 'admin';
+  const showAdminTab =
+    isAdmin &&
+    effectiveRole === 'admin' &&
+    (profile?.role === 'admin' ||
+      profile?.isAdmin === true ||
+      (auth.currentUser?.email || '').toLowerCase() === 'admin@mb-buddy.web.app');
   const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = [
     ...NAV_ITEMS,
     ...(showCounselorTab

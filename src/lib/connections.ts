@@ -4,6 +4,7 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -137,8 +138,8 @@ export async function sendCounselorBadgeRequest(params: {
   try {
     const lookupQ =
       method === 'memberId'
-        ? query(collection(db, 'users'), where('memberId', '==', rawMemberId))
-        : query(collection(db, 'users'), where('email', '==', rawEmail));
+        ? query(collection(db, 'users'), where('memberId', '==', rawMemberId), limit(5))
+        : query(collection(db, 'users'), where('email', '==', rawEmail), limit(5));
     const usersSnap = await getDocs(lookupQ);
 
     usersSnap.forEach((docSnap) => {
@@ -249,7 +250,7 @@ export async function sendParentLinkRequest(params: {
   let matchedChild: any = null;
   try {
     const usersSnap = await getDocs(
-      query(collection(db, 'users'), where('memberId', '==', childMemberId.trim()))
+      query(collection(db, 'users'), where('memberId', '==', childMemberId.trim()), limit(5))
     );
     usersSnap.forEach((docSnap) => {
       if (docSnap.id === parentUid) return;

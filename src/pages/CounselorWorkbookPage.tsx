@@ -55,6 +55,48 @@ import {
 } from '../utils/progress';
 import { BadgeArtwork } from '../components/BadgeArtwork';
 import { WorkbookRevisionHistory } from '../components/WorkbookRevisionHistory';
+import { sanitizeHttpsUrl } from '../utils/urlSanitizer';
+
+export const UNASSIGNED_BADGE_BLOCK_MESSAGE =
+  'This merit badge is not linked to your Counselor connection. Ask the Scout to assign you to this merit badge from their workbook or Counselor tab.';
+
+export function getAuthorizedBadgeIdsForCounselor(
+  connections: Array<{
+    counselorUid?: string;
+    status?: string;
+    badgeId?: string;
+    badgeIds?: string[];
+    assignedBadgeIds?: string[];
+  }>,
+  badgeDocs: Array<{ id: string; badgeId?: string; counselorUid?: string }>,
+  counselorUid: string
+): Set<string> {
+  const authorized = new Set<string>();
+  for (const conn of connections) {
+    if (conn.counselorUid !== counselorUid) continue;
+    if (!isActiveConnectionStatus(conn.status)) continue;
+    if (Array.isArray(conn.assignedBadgeIds)) {
+      conn.assignedBadgeIds.forEach((id) => {
+        if (id && typeof id === 'string') authorized.add(id.trim());
+      });
+    }
+    if (Array.isArray(conn.badgeIds)) {
+      conn.badgeIds.forEach((id) => {
+        if (id && typeof id === 'string') authorized.add(id.trim());
+      });
+    }
+    if (typeof conn.badgeId === 'string' && conn.badgeId.trim()) {
+      authorized.add(conn.badgeId.trim());
+    }
+  }
+  for (const bDoc of badgeDocs) {
+    if (bDoc.counselorUid === counselorUid) {
+      const bId = (bDoc.badgeId || bDoc.id || '').trim();
+      if (bId) authorized.add(bId);
+    }
+  }
+  return authorized;
+}
 
 function renderStructuredValue(val?: StructuredResponseValue, depth = 0): React.ReactNode {
   if (!val) {
@@ -158,17 +200,30 @@ function renderStructuredValue(val?: StructuredResponseValue, depth = 0): React.
 
       {Array.isArray(val.attachments) && val.attachments.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {val.attachments.map((att) => (
-            <a
-              key={att.id}
-              href={att.downloadUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
-            >
-              Attachment: {att.filename}
-            </a>
-          ))}
+          {val.attachments.map((att) => {
+            const safeUrl = sanitizeHttpsUrl(att.downloadUrl);
+            if (!safeUrl) {
+              return (
+                <span
+                  key={att.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-500"
+                >
+                  Attachment: {att.filename} (unsafe URL blocked)
+                </span>
+              );
+            }
+            return (
+              <a
+                key={att.id}
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+              >
+                Attachment: {att.filename}
+              </a>
+            );
+          })}
         </div>
       )}
 
@@ -210,6 +265,7 @@ export function CounselorWorkbookPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unassignedBlocked, setUnassignedBlocked] = useState(false);
 
   // Per-requirement draft review states
   const [draftStatus, setDraftStatus] = useState<Record<string, CounselorReviewStatus>>({});
@@ -226,7 +282,7 @@ export function CounselorWorkbookPage() {
     );
   }, [myProfile?.firstName, myProfile?.lastName, user?.displayName, user?.email]);
 
-  // 1. Load active connection, ensure access grant, load Scout profile & enrollments
+  // 1. Load active connection, ensure access grant, load Scout profile & strictly scoped enrollments
   useEffect(() => {
     if (!user?.uid || !scoutUid) return;
     let active = true;
@@ -234,6 +290,7 @@ export function CounselorWorkbookPage() {
     (async () => {
       setLoading(true);
       setError(null);
+      setUnassignedBlocked(false);
       try {
         const myEmailLower = (user.email || '').trim().toLowerCase();
         const candidates: CounselorConnection[] = [];
@@ -310,7 +367,8 @@ export function CounselorWorkbookPage() {
           }
         }
 
-        const matchedConn = candidates.find((c) => isActiveConnectionStatus(c.status));
+        const activeConnections = candidates.filter((c) => isActiveConnectionStatus(c.status));
+        const matchedConn = activeConnections[0];
 
         if (!matchedConn) {
           if (active) {
@@ -323,8 +381,10 @@ export function CounselorWorkbookPage() {
         const connObj: CounselorConnection = matchedConn;
         if (active) setConnection(connObj);
 
+        const isCounselorViewer = connObj.counselorUid === user.uid;
+
         // Ensure deterministic access grant & mirror doc exist before reading Scout subcollections
-        if (connObj.counselorUid === user.uid) {
+        if (isCounselorViewer) {
           await ensureCounselorAccessGrant(connObj);
         }
 
@@ -336,6 +396,48 @@ export function CounselorWorkbookPage() {
           }
         } catch (profileErr) {
           console.warn('Could not read Scout profile doc; falling back to connection metadata.', profileErr);
+        }
+
+        // Load badge linkage docs (users/{scoutUid}/badges) to determine explicit counselor badge assignments
+        let badgeDocsList: Array<{
+          id: string;
+          badgeId?: string;
+          counselorUid?: string;
+          counselorName?: string;
+          requirementVersion?: string;
+          status?: string;
+          startedAt?: unknown;
+          createdAt?: unknown;
+          updatedAt?: unknown;
+        }> = [];
+        try {
+          const badgesSnap = await getDocs(collection(db, 'users', scoutUid, 'badges'));
+          badgeDocsList = badgesSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as any),
+          }));
+        } catch {
+          // Non-blocking fallback
+        }
+
+        const authorizedBadgeIds = isCounselorViewer
+          ? getAuthorizedBadgeIdsForCounselor(activeConnections, badgeDocsList, user.uid)
+          : null;
+
+        // Enforce strict badge-level scoping for Merit Badge Counselors
+        if (isCounselorViewer) {
+          if (
+            !authorizedBadgeIds ||
+            authorizedBadgeIds.size === 0 ||
+            (badgeId && !authorizedBadgeIds.has(badgeId))
+          ) {
+            if (active) {
+              setEnrollments([]);
+              setUnassignedBlocked(true);
+              setLoading(false);
+            }
+            return;
+          }
         }
 
         // Load Scout enrollments (with fallback to users/{scoutUid}/badges)
@@ -350,33 +452,31 @@ export function CounselorWorkbookPage() {
           console.warn('Could not load enrollments subcollection:', enrErr);
         }
 
-        if (enrList.length === 0) {
-          try {
-            const badgesSnap = await getDocs(collection(db, 'users', scoutUid, 'badges'));
-            enrList = badgesSnap.docs
-              .map((d) => {
-                const data = d.data() as any;
-                const bId = data.badgeId || d.id;
-                const catalogBadge = BADGE_CATALOG[bId];
-                if (!catalogBadge) return null;
-                return {
-                  id: d.id,
-                  badgeId: bId,
-                  requirementVersion:
-                    data.requirementVersion || catalogBadge.activeVersion,
-                  counselor: {
-                    hasCounselor: Boolean(data.counselorUid || data.counselorName),
-                    name: data.counselorName || '',
-                  },
-                  status: data.status === 'workbook_complete' ? 'workbook_complete' : 'active',
-                  startedAt: data.startedAt || data.createdAt || null,
-                  updatedAt: data.updatedAt || null,
-                } as BadgeEnrollment;
-              })
-              .filter((item): item is BadgeEnrollment => item !== null);
-          } catch {
-            // Non-blocking fallback
-          }
+        if (enrList.length === 0 && badgeDocsList.length > 0) {
+          enrList = badgeDocsList
+            .map((data) => {
+              const bId = data.badgeId || data.id;
+              const catalogBadge = BADGE_CATALOG[bId];
+              if (!catalogBadge) return null;
+              return {
+                id: data.id,
+                badgeId: bId,
+                requirementVersion: data.requirementVersion || catalogBadge.activeVersion,
+                counselor: {
+                  hasCounselor: Boolean(data.counselorUid || data.counselorName),
+                  name: data.counselorName || '',
+                },
+                status: data.status === 'workbook_complete' ? 'workbook_complete' : 'active',
+                startedAt: data.startedAt || data.createdAt || null,
+                updatedAt: data.updatedAt || null,
+              } as BadgeEnrollment;
+            })
+            .filter((item): item is BadgeEnrollment => item !== null);
+        }
+
+        // Filter enrollments strictly to assigned badges for Counselors
+        if (isCounselorViewer && authorizedBadgeIds) {
+          enrList = enrList.filter((e) => authorizedBadgeIds.has(e.badgeId));
         }
 
         enrList.sort((a, b) => {
@@ -387,16 +487,10 @@ export function CounselorWorkbookPage() {
 
         if (active) {
           setEnrollments(enrList);
-          const linkedIds = new Set<string>([
-            ...(Array.isArray((connObj as any).assignedBadgeIds)
-              ? (connObj as any).assignedBadgeIds
-              : []),
-            ...(Array.isArray((connObj as any).badgeIds) ? (connObj as any).badgeIds : []),
-          ]);
           if (badgeId && enrList.some((e) => e.badgeId === badgeId)) {
             setSelectedBadgeId(badgeId);
           } else {
-            const preferred = enrList.find((e) => linkedIds.has(e.badgeId)) || enrList[0];
+            const preferred = enrList[0];
             setSelectedBadgeId(preferred ? preferred.badgeId : badgeId || '');
           }
         }
@@ -633,6 +727,22 @@ export function CounselorWorkbookPage() {
     );
   }
 
+  if (unassignedBlocked) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
+        <Lock className="mx-auto h-8 w-8 text-amber-600" />
+        <h2 className="text-base font-bold text-amber-950">Merit Badge Not Linked</h2>
+        <p className="text-sm text-amber-900">{UNASSIGNED_BADGE_BLOCK_MESSAGE}</p>
+        <Link
+          to="/counselor"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back to Counselor Dashboard
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
       {/* Top Navigation */}
@@ -706,7 +816,7 @@ export function CounselorWorkbookPage() {
         {enrollments.length > 0 && (
           <div className="space-y-2 border-t border-slate-100 pt-3">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Started Merit Badges ({enrollments.length})
+              {isPrimaryCounselor ? 'Assigned Merit Badges' : 'Started Merit Badges'} ({enrollments.length})
             </div>
             <div className="flex flex-wrap gap-2">
               {enrollments.map((enr) => {

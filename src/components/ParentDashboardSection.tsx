@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -79,7 +80,7 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
     setSubmitting(true);
     try {
       const usersSnap = await getDocs(
-        query(collection(db, 'users'), where('memberId', '==', cleanId))
+        query(collection(db, 'users'), where('memberId', '==', cleanId), limit(5))
       );
 
       const matchedDoc = usersSnap.docs.find((d) => {

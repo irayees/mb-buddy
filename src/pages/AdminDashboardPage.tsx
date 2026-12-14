@@ -1,28 +1,79 @@
-import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { addDoc, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, deleteField } from 'firebase/firestore';
-import { AlertTriangle, ArrowLeft, Award, Check, CheckCircle2, Copy, Download, EyeOff, FileSpreadsheet, History, Layers, Link2, Link2Off, Lock, LogOut, Megaphone, RefreshCw, RotateCcw, Search, ShieldCheck, Sliders, Trash2, UserCog, Users, X, Pencil, MapPin } from 'lucide-react';
-import { auth } from '../firebase/config';
-import { db } from '../firebase/config';
+import {
+  addDoc,
+  collection,
+  collectionGroup,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Award,
+  Ban,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  EyeOff,
+  FileSpreadsheet,
+  History,
+  Layers,
+  Link2,
+  Link2Off,
+  Lock,
+  LogOut,
+  MapPin,
+  Megaphone,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  UserCheck,
+  UserCog,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth, db } from '../firebase/config';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { BADGE_CATALOG } from '../data/badges';
 import { BadgeArtwork } from '../components/BadgeArtwork';
+import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
 import { formatFirestoreTimestamp } from '../utils/progress';
 
-interface AdminUserRow {
+export interface AdminUserRow {
   uid: string;
   name: string;
   firstName: string;
+  lastName: string;
   email: string;
+  role: 'scout' | 'counselor' | 'parent' | 'other' | 'admin';
+  memberId: string;
   troopNumber: string;
   council: string;
+  disabled: boolean;
+  isHiddenAdmin: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-interface AdminEnrollmentRow {
+export interface AdminEnrollmentRow {
   id: string;
   uid: string;
   badgeId: string;
@@ -31,6 +82,35 @@ interface AdminEnrollmentRow {
   shareEnabled: boolean;
   shareId: string;
   updatedAt: string;
+}
+
+export interface AdminConnectionRow {
+  id: string;
+  scoutUid: string;
+  scoutName: string;
+  counselorUid: string;
+  counselorName: string;
+  counselorEmail: string;
+  status: string;
+  type?: string;
+  badgeIds: string[];
+  badgeNames: string[];
+  coAdultEmails: string[];
+  coAdultUids: string[];
+  twoDeepVerified: boolean;
+  updatedAt: string;
+}
+
+export interface AdminRequestRow {
+  id: string;
+  type: string;
+  fromUid: string;
+  fromName: string;
+  toUid: string;
+  toName: string;
+  status: string;
+  badgeNames: string[];
+  createdAt: string;
 }
 
 interface AuditLogRow {
@@ -51,23 +131,97 @@ interface ConfirmDialogState {
   onConfirm: () => Promise<void>;
 }
 
-type AdminTab = 'overview' | 'users' | 'shares' | 'audit';
-type UserFilter = 'all' | 'with_workbooks' | 'no_workbooks' | 'incomplete_profile';
+type AdminTab = 'overview' | 'users' | 'compliance' | 'connections' | 'shares' | 'audit';
+export type AdminRoleFilter =
+  | 'all'
+  | 'scout'
+  | 'counselor'
+  | 'parent'
+  | 'other'
+  | 'admin'
+  | 'disabled';
+
+export function isConnectionTwoDeepCompliant(conn: {
+  twoDeepVerified?: boolean;
+  coAdultEmails?: string[];
+  coAdultUids?: string[];
+}): boolean {
+  return Boolean(
+    conn.twoDeepVerified ||
+      (Array.isArray(conn.coAdultEmails) && conn.coAdultEmails.length > 0) ||
+      (Array.isArray(conn.coAdultUids) && conn.coAdultUids.length > 0)
+  );
+}
+
+export function computeTwoDeepMetrics(connections: AdminConnectionRow[]) {
+  const activeScoutCounselor = connections.filter(
+    (c) =>
+      c.type !== 'parent_link' &&
+      Boolean(c.counselorUid) &&
+      (c.status === 'active' || c.status === 'connected')
+  );
+  const compliant = activeScoutCounselor.filter(isConnectionTwoDeepCompliant);
+  const nonCompliant = activeScoutCounselor.filter((c) => !isConnectionTwoDeepCompliant(c));
+  const rate =
+    activeScoutCounselor.length > 0
+      ? Math.round((compliant.length / activeScoutCounselor.length) * 100)
+      : 100;
+  return {
+    totalActive: activeScoutCounselor.length,
+    compliantCount: compliant.length,
+    nonCompliant,
+    complianceRate: rate,
+  };
+}
+
+export function filterAdminUsers(
+  users: AdminUserRow[],
+  searchQuery: string,
+  roleFilter: AdminRoleFilter
+): AdminUserRow[] {
+  const q = searchQuery.trim().toLowerCase();
+  return users.filter((u) => {
+    if (roleFilter === 'disabled' && !u.disabled) return false;
+    if (roleFilter !== 'all' && roleFilter !== 'disabled' && u.role !== roleFilter) return false;
+    if (!q) return true;
+    return (
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.memberId.toLowerCase().includes(q) ||
+      u.troopNumber.toLowerCase().includes(q) ||
+      u.uid.toLowerCase().includes(q)
+    );
+  });
+}
+
+function roleLabel(role: AdminUserRow['role']): string {
+  switch (role) {
+    case 'admin':
+      return 'Admin';
+    case 'counselor':
+      return 'Counselor';
+    case 'parent':
+      return 'Parent';
+    case 'other':
+      return 'Unit Leader';
+    default:
+      return 'Scout';
+  }
+}
 
 export function AdminDashboardPage({ embedded = false }: { embedded?: boolean }) {
   const { user, isAdmin, checking } = useIsAdmin();
 
-  // Standalone login state (used only if visiting /admin while logged out)
   const [email, setEmail] = useState('admin@mb-buddy.web.app');
-  const [editRole, setEditRole] = useState<'scout' | 'counselor' | 'parent' | 'other' | 'admin'>('scout');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
-  // Navigation & data state
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [enrollments, setEnrollments] = useState<AdminEnrollmentRow[]>([]);
+  const [connections, setConnections] = useState<AdminConnectionRow[]>([]);
+  const [requests, setRequests] = useState<AdminRequestRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -81,14 +235,30 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
 
   // Filters & modals
   const [searchQuery, setSearchQuery] = useState('');
-  const [userFilter, setUserFilter] = useState<UserFilter>('all');
+  const [roleFilter, setRoleFilter] = useState<AdminRoleFilter>('all');
+  const [userPage, setUserPage] = useState(1);
+  const USERS_PER_PAGE = 15;
   const [selectedUserUid, setSelectedUserUid] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const [troopSearchQuery, setTroopSearchQuery] = useState('');
+  const [selectedCouncilFilter, setSelectedCouncilFilter] = useState('ALL');
 
   // Confirmation modal state
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [typedConfirmInput, setTypedConfirmInput] = useState('');
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Profile edit modal state
+  const [editingProfileUser, setEditingProfileUser] = useState<AdminUserRow | null>(null);
+  const [editRole, setEditRole] = useState<AdminUserRow['role']>('scout');
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editTroopNumber, setEditTroopNumber] = useState('');
+  const [editCouncil, setEditCouncil] = useState('');
+  const [editMemberId, setEditMemberId] = useState('');
+  const [savingUserProfile, setSavingUserProfile] = useState(false);
+  const [editProfileError, setEditProfileError] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -113,16 +283,15 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
   };
 
   const loadAdminData = useCallback(async () => {
-
-if (!isAdmin) return;
+    if (!isAdmin) return;
     setLoadingData(true);
     setDataError(null);
     try {
-      const [usersSnap, enrSnap, configSnap] = await Promise.all([
+      const [usersSnap, enrSnap, connSnap, reqSnap, configSnap] = await Promise.all([
         getDocs(collection(db, 'users')),
-        getDocs(
-          collectionGroup(db, 'enrollments')
-        ),
+        getDocs(collectionGroup(db, 'enrollments')),
+        getDocs(collection(db, 'counselorConnections')).catch(() => null),
+        getDocs(collection(db, 'connectionRequests')).catch(() => null),
         getDoc(doc(db, 'systemConfig', 'platform')).catch(() => null),
       ]);
 
@@ -131,13 +300,26 @@ if (!isAdmin) return;
         const firstName = String(data.firstName || '').trim();
         const lastName = String(data.lastName || '').trim();
         const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
+        const rawRole = String(data.role || (data.isAdmin ? 'admin' : 'scout'));
+        const role: AdminUserRow['role'] =
+          rawRole === 'admin' ||
+          rawRole === 'counselor' ||
+          rawRole === 'parent' ||
+          rawRole === 'other'
+            ? rawRole
+            : 'scout';
         return {
           uid: d.id,
           name: fullName || String(data.displayName || data.name || 'Unnamed Account'),
           firstName,
+          lastName,
           email: String(data.email || ''),
+          role,
+          memberId: String(data.memberId || '').trim(),
           troopNumber: String(data.troopNumber || data.troop || data.unit || '').trim(),
           council: String(data.council || '').trim(),
+          disabled: Boolean(data.disabled),
+          isHiddenAdmin: Boolean(data.isHiddenAdmin),
           createdAt: formatFirestoreTimestamp(data.createdAt),
           updatedAt: formatFirestoreTimestamp(data.updatedAt),
         };
@@ -158,32 +340,94 @@ if (!isAdmin) return;
         };
       });
 
+      const connRows: AdminConnectionRow[] = connSnap
+        ? connSnap.docs.map((d) => {
+            const data = d.data() as Record<string, unknown>;
+            const badgeIds = Array.from(
+              new Set([
+                ...(Array.isArray(data.assignedBadgeIds) ? (data.assignedBadgeIds as string[]) : []),
+                ...(Array.isArray(data.badgeIds) ? (data.badgeIds as string[]) : []),
+                ...(typeof data.badgeId === 'string' && data.badgeId ? [data.badgeId] : []),
+              ])
+            );
+            const badgeNames = Array.from(
+              new Set([
+                ...(Array.isArray(data.assignedBadgeNames)
+                  ? (data.assignedBadgeNames as string[])
+                  : []),
+                ...(Array.isArray(data.badgeNames) ? (data.badgeNames as string[]) : []),
+                ...(typeof data.badgeName === 'string' && data.badgeName ? [data.badgeName] : []),
+              ])
+            );
+            return {
+              id: d.id,
+              scoutUid: String(data.scoutUid || ''),
+              scoutName: String(data.scoutName || 'Scout'),
+              counselorUid: String(data.counselorUid || ''),
+              counselorName: String(data.counselorName || data.parentName || 'Adult'),
+              counselorEmail: String(data.counselorEmail || data.parentEmail || ''),
+              status: String(data.status || 'pending'),
+              type: typeof data.type === 'string' ? data.type : undefined,
+              badgeIds,
+              badgeNames,
+              coAdultEmails: Array.isArray(data.coAdultEmails)
+                ? (data.coAdultEmails as string[])
+                : [],
+              coAdultUids: Array.isArray(data.coAdultUids) ? (data.coAdultUids as string[]) : [],
+              twoDeepVerified: Boolean(data.twoDeepVerified),
+              updatedAt: formatFirestoreTimestamp(data.updatedAt || data.createdAt),
+            };
+          })
+        : [];
+
+      const reqRows: AdminRequestRow[] = reqSnap
+        ? reqSnap.docs.map((d) => {
+            const data = d.data() as Record<string, unknown>;
+            const badgeNames = Array.isArray(data.badgeNames)
+              ? (data.badgeNames as string[])
+              : typeof data.badgeName === 'string' && data.badgeName
+              ? [data.badgeName]
+              : [];
+            return {
+              id: d.id,
+              type: String(data.type || 'counselor_request'),
+              fromUid: String(data.fromUid || ''),
+              fromName: String(data.fromName || data.fromEmail || 'Member'),
+              toUid: String(data.toUid || ''),
+              toName: String(data.toName || data.scoutName || data.counselorName || data.toUid || ''),
+              status: String(data.status || 'pending'),
+              badgeNames,
+              createdAt: formatFirestoreTimestamp(data.createdAt),
+            };
+          })
+        : [];
+
       setUsers(userRows);
       setEnrollments(enrRows);
+      setConnections(connRows);
+      setRequests(reqRows);
 
       if (configSnap && configSnap.exists()) {
         const cfg = configSnap.data() as Record<string, unknown>;
         setNoticeEnabled(Boolean(cfg.enabled));
         const lvl = String(cfg.level || 'info');
-        setNoticeLevel(
-          lvl === 'warning' || lvl === 'announcement' ? lvl : 'info'
-        );
+        setNoticeLevel(lvl === 'warning' || lvl === 'announcement' ? lvl : 'info');
         setNoticeTitle(String(cfg.title || ''));
         setNoticeMessage(String(cfg.message || ''));
       }
 
       try {
         const logsSnap = await getDocs(
-          query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(40))
+          query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(50))
         );
         const logRows: AuditLogRow[] = logsSnap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
           return {
             id: d.id,
-            actorEmail: String(data.actorEmail || ''),
+            actorEmail: String(data.actorEmail || data.adminEmail || ''),
             action: String(data.action || ''),
-            target: String(data.target || ''),
-            details: String(data.details || ''),
+            target: String(data.target || data.targetEmail || data.targetUid || ''),
+            details: String(data.details || data.summary || ''),
             createdAt: formatFirestoreTimestamp(data.createdAt),
           };
         });
@@ -201,191 +445,13 @@ if (!isAdmin) return;
     }
   }, [isAdmin]);
 
-  
-  // --- Troop + Council Tracking Summary ---
-  const troopCouncilSummary = React.useMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        key: string;
-        troopNumber: string;
-        council: string;
-        userCount: number;
-        workbookCount: number;
-        scoutNames: string[];
-      }
-    >();
-
-    for (const u of users as any[]) {
-      const uid = u.uid || u.id;
-      const troop = (u.troopNumber || '').trim();
-      const council = (u.council || '').trim();
-      const key = `${troop.toLowerCase()}||${council.toLowerCase()}`;
-
-      const userWorkbooks = (enrollments as any[]).filter(
-        (e) => (e.userId || e.uid || e.scoutUid) === uid
-      ).length;
-
-      const displayName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email || 'Scout';
-
-      const existing = groups.get(key);
-      if (existing) {
-        existing.userCount += 1;
-        existing.workbookCount += userWorkbooks;
-        existing.scoutNames.push(displayName);
-      } else {
-        groups.set(key, {
-          key,
-          troopNumber: troop,
-          council,
-          userCount: 1,
-          workbookCount: userWorkbooks,
-          scoutNames: [displayName],
-        });
-      }
-    }
-
-    return Array.from(groups.values()).sort((a, b) => {
-      if (Boolean(a.troopNumber) !== Boolean(b.troopNumber)) {
-        return a.troopNumber ? -1 : 1;
-      }
-      if (b.userCount !== a.userCount) return b.userCount - a.userCount;
-      const troopCmp = a.troopNumber.localeCompare(b.troopNumber, undefined, { numeric: true });
-      if (troopCmp !== 0) return troopCmp;
-      return a.council.localeCompare(b.council);
-    });
-  }, [users, enrollments]);
-
-  const [troopSearchQuery, setTroopSearchQuery] = React.useState('');
-  const [selectedCouncilFilter, setSelectedCouncilFilter] = React.useState('ALL');
-
-  const availableCouncils = React.useMemo(() => {
-    const set = new Set<string>();
-    for (const g of troopCouncilSummary) {
-      if (g.council) set.add(g.council);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [troopCouncilSummary]);
-
-  const filteredTroopCouncilSummary = React.useMemo(() => {
-    const q = troopSearchQuery.trim().toLowerCase();
-    return troopCouncilSummary.filter((g) => {
-      if (selectedCouncilFilter !== 'ALL') {
-        if (selectedCouncilFilter === 'NONE' && g.council) return false;
-        if (selectedCouncilFilter !== 'NONE' && g.council !== selectedCouncilFilter) return false;
-      }
-      if (!q) return true;
-      const troopLabel = g.troopNumber ? `troop ${g.troopNumber}` : 'no troop assigned';
-      return (
-        troopLabel.includes(q) ||
-        g.troopNumber.toLowerCase().includes(q) ||
-        g.council.toLowerCase().includes(q) ||
-        g.scoutNames.some((n) => n.toLowerCase().includes(q))
-      );
-    });
-  }, [troopCouncilSummary, troopSearchQuery, selectedCouncilFilter]);
-
-  // --- Admin User Profile Editor State ---
-  const [editingProfileUser, setEditingProfileUser] = React.useState<any | null>(null);
-  const [editFirstName, setEditFirstName] = React.useState('');
-  const [editLastName, setEditLastName] = React.useState('');
-  const [editTroopNumber, setEditTroopNumber] = React.useState('');
-  const [editCouncil, setEditCouncil] = React.useState('');
-  const [editMemberId, setEditMemberId] = React.useState('');
-  const [savingUserProfile, setSavingUserProfile] = React.useState(false);
-  const [editProfileError, setEditProfileError] = React.useState<string | null>(null);
-
-  function openEditUserProfile(targetUser: any) {
-    setEditingProfileUser(targetUser);
-    setEditFirstName(targetUser.firstName ?? '');
-    setEditRole((targetUser.role as any) || (targetUser.isAdmin ? 'admin' : 'scout'));
-    setEditLastName(targetUser.lastName ?? '');
-    setEditTroopNumber(targetUser.troopNumber ?? '');
-    setEditCouncil(targetUser.council ?? '');
-    setEditMemberId(targetUser.memberId ?? '');
-    setEditProfileError(null);
-  }
-
-  function resetAllOptionalProfileFields() {
-    setEditLastName('');
-    setEditTroopNumber('');
-    setEditCouncil('');
-    setEditMemberId('');
-  }
-
-  async function handleSaveEditedUserProfile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingProfileUser) return;
-    const targetUid = editingProfileUser.uid || editingProfileUser.id;
-    if (!targetUid) return;
-
-    const cleanFirst = editFirstName.trim();
-    if (!cleanFirst) {
-      setEditProfileError('First name cannot be empty.');
-      return;
-    }
-
-    setSavingUserProfile(true);
-    setEditProfileError(null);
-
-    try {
-      const cleanLast = editLastName.trim();
-      const cleanTroop = editTroopNumber.trim();
-      const cleanCouncil = editCouncil.trim();
-      const cleanMemberId = editMemberId.trim();
-
-      const firestoreUpdates: Record<string, any> = {
-        firstName: cleanFirst,
-        lastName: cleanLast ? cleanLast : deleteField(),
-        troopNumber: cleanTroop ? cleanTroop : deleteField(),
-        council: cleanCouncil ? cleanCouncil : deleteField(),
-        updatedAt: serverTimestamp(),
-      };
-
-      firestoreUpdates.memberId = cleanMemberId ? cleanMemberId : deleteField();
-
-      await updateDoc(doc(db, 'users', targetUid), firestoreUpdates);
-
-      setUsers((prev: any[]) =>
-        prev.map((item) => {
-          const itemUid = item.uid || item.id;
-          if (itemUid !== targetUid) return item;
-          const next = { ...item, firstName: cleanFirst };
-          if (cleanLast) next.lastName = cleanLast;
-          else delete next.lastName;
-          if (cleanTroop) next.troopNumber = cleanTroop;
-          else delete next.troopNumber;
-          if (cleanCouncil) next.council = cleanCouncil;
-          else delete next.council;
-          if (cleanMemberId) next.memberId = cleanMemberId; else delete next.memberId;
-          return next;
-        })
-      );
-
-      try {
-        await addDoc(collection(db, 'adminAuditLogs'), {
-          action: 'edit_user_profile',
-          targetUid,
-          targetEmail: editingProfileUser.email || '',
-          summary: `Updated profile for ${cleanFirst} (${cleanTroop ? 'Troop ' + cleanTroop : 'No Troop'}${cleanCouncil ? ' • ' + cleanCouncil : ''})`,
-          adminEmail: typeof user !== 'undefined' && user?.email ? user.email : 'admin@mb-buddy.web.app',
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-blocking audit log write
-      }
-
-      setEditingProfileUser(null);
-    } catch (err: any) {
-      setEditProfileError(err?.message || 'Failed to update user profile.');
-    } finally {
-      setSavingUserProfile(false);
-    }
-  }
-
-useEffect(() => {
+  useEffect(() => {
     loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    setUserPage(1);
+  }, [searchQuery, roleFilter]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -421,9 +487,308 @@ useEffect(() => {
     }
   };
 
-  // --- Admin Controls ---
   const enrollmentDocRef = (enr: AdminEnrollmentRow) =>
     doc(db, 'users', enr.uid, 'enrollments', enr.id);
+
+  // --- Computed Metrics ---
+  const roleBreakdown = useMemo(() => {
+    const counts = { scout: 0, counselor: 0, parent: 0, other: 0, admin: 0 };
+    for (const u of users) {
+      counts[u.role] = (counts[u.role] || 0) + 1;
+    }
+    return counts;
+  }, [users]);
+
+  const twoDeepMetrics = useMemo(() => computeTwoDeepMetrics(connections), [connections]);
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === 'pending'),
+    [requests]
+  );
+
+  const connectionsCountByUid = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of connections) {
+      if (c.status !== 'active' && c.status !== 'connected') continue;
+      if (c.scoutUid) map.set(c.scoutUid, (map.get(c.scoutUid) || 0) + 1);
+      if (c.counselorUid) map.set(c.counselorUid, (map.get(c.counselorUid) || 0) + 1);
+    }
+    return map;
+  }, [connections]);
+
+  const filteredUsers = useMemo(
+    () => filterAdminUsers(users, searchQuery, roleFilter),
+    [users, searchQuery, roleFilter]
+  );
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
+  const paginatedUsers = useMemo(() => {
+    const start = (userPage - 1) * USERS_PER_PAGE;
+    return filteredUsers.slice(start, start + USERS_PER_PAGE);
+  }, [filteredUsers, userPage]);
+
+  const badgeStats = useMemo(() => {
+    return Object.values(BADGE_CATALOG).map((badge) => {
+      const matching = enrollments.filter((e) => e.badgeId === badge.id);
+      const completed = matching.filter((e) => e.status === 'workbook_complete').length;
+      const shared = matching.filter((e) => e.shareEnabled).length;
+      const pct = matching.length > 0 ? Math.round((completed / matching.length) * 100) : 0;
+      return { badge, total: matching.length, completed, shared, pct };
+    });
+  }, [enrollments]);
+
+  const troopCouncilSummary = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        troopNumber: string;
+        council: string;
+        userCount: number;
+        workbookCount: number;
+        scoutNames: string[];
+      }
+    >();
+
+    for (const u of users) {
+      const key = `${u.troopNumber.toLowerCase()}||${u.council.toLowerCase()}`;
+      const userWorkbooks = enrollments.filter((e) => e.uid === u.uid).length;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.userCount += 1;
+        existing.workbookCount += userWorkbooks;
+        existing.scoutNames.push(u.name);
+      } else {
+        groups.set(key, {
+          key,
+          troopNumber: u.troopNumber,
+          council: u.council,
+          userCount: 1,
+          workbookCount: userWorkbooks,
+          scoutNames: [u.name],
+        });
+      }
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (Boolean(a.troopNumber) !== Boolean(b.troopNumber)) {
+        return a.troopNumber ? -1 : 1;
+      }
+      if (b.userCount !== a.userCount) return b.userCount - a.userCount;
+      return a.troopNumber.localeCompare(b.troopNumber, undefined, { numeric: true });
+    });
+  }, [users, enrollments]);
+
+  const availableCouncils = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of troopCouncilSummary) {
+      if (g.council) set.add(g.council);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [troopCouncilSummary]);
+
+  const filteredTroopCouncilSummary = useMemo(() => {
+    const q = troopSearchQuery.trim().toLowerCase();
+    return troopCouncilSummary.filter((g) => {
+      if (selectedCouncilFilter !== 'ALL') {
+        if (selectedCouncilFilter === 'NONE' && g.council) return false;
+        if (selectedCouncilFilter !== 'NONE' && g.council !== selectedCouncilFilter) return false;
+      }
+      if (!q) return true;
+      const troopLabel = g.troopNumber ? `troop ${g.troopNumber}` : 'no troop assigned';
+      return (
+        troopLabel.includes(q) ||
+        g.troopNumber.toLowerCase().includes(q) ||
+        g.council.toLowerCase().includes(q) ||
+        g.scoutNames.some((n) => n.toLowerCase().includes(q))
+      );
+    });
+  }, [troopCouncilSummary, troopSearchQuery, selectedCouncilFilter]);
+
+  const activeShareRows = useMemo(() => {
+    return enrollments
+      .filter((e) => e.shareEnabled)
+      .map((enr) => {
+        const owner = users.find((u) => u.uid === enr.uid);
+        return {
+          enr,
+          ownerName: owner?.name || 'Unknown User',
+          ownerUnit: owner?.troopNumber ? `Troop ${owner.troopNumber}` : '—',
+          badgeName: BADGE_CATALOG[enr.badgeId]?.name || enr.badgeId,
+        };
+      });
+  }, [enrollments, users]);
+
+  const selectedUser = useMemo(
+    () => users.find((u) => u.uid === selectedUserUid) || null,
+    [users, selectedUserUid]
+  );
+
+  // --- Admin Mutations ---
+  const handleToggleUserDisabled = (targetUser: AdminUserRow) => {
+    if (targetUser.uid === user?.uid) return;
+    const nextDisabled = !targetUser.disabled;
+    openConfirmModal({
+      title: nextDisabled
+        ? `Suspend Account for ${targetUser.name}?`
+        : `Reactivate Account for ${targetUser.name}?`,
+      description: nextDisabled
+        ? 'This immediately blocks the user from accessing Merit Badge Buddy and writing to Firestore until reactivated.'
+        : 'Restores full access for this user account.',
+      confirmLabel: nextDisabled ? 'Suspend Account' : 'Reactivate Account',
+      tone: nextDisabled ? 'rose' : 'emerald',
+      onConfirm: async () => {
+        await updateDoc(doc(db, 'users', targetUser.uid), {
+          disabled: nextDisabled,
+          updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(
+          nextDisabled ? 'SUSPEND_USER' : 'REACTIVATE_USER',
+          `${targetUser.name} (${targetUser.email || targetUser.uid})`,
+          nextDisabled ? 'Set disabled = true' : 'Set disabled = false'
+        );
+        await loadAdminData();
+        showToast(
+          nextDisabled ? `Suspended ${targetUser.name}.` : `Reactivated ${targetUser.name}.`
+        );
+      },
+    });
+  };
+
+  const handleQuickRoleChange = (targetUser: AdminUserRow, nextRole: AdminUserRow['role']) => {
+    if (nextRole === targetUser.role) return;
+    if (targetUser.uid === user?.uid && nextRole !== 'admin') return;
+    openConfirmModal({
+      title: `Change Role for ${targetUser.name}?`,
+      description: `Update ${targetUser.name}'s account role from ${roleLabel(targetUser.role)} to ${roleLabel(nextRole)}.`,
+      confirmLabel: 'Confirm Role Change',
+      tone: nextRole === 'admin' ? 'amber' : 'emerald',
+      requireTypedText: nextRole === 'admin' ? 'PROMOTE' : undefined,
+      onConfirm: async () => {
+        await updateDoc(doc(db, 'users', targetUser.uid), {
+          role: nextRole,
+          isAdmin: nextRole === 'admin',
+          updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(
+          'UPDATE_USER_ROLE',
+          `${targetUser.name} (${targetUser.email || targetUser.uid})`,
+          `Changed role from ${targetUser.role} to ${nextRole}`
+        );
+        await loadAdminData();
+        showToast(`Updated ${targetUser.name} to ${roleLabel(nextRole)}.`);
+      },
+    });
+  };
+
+  const handleRemoveConnection = (conn: AdminConnectionRow) => {
+    openConfirmModal({
+      title: 'Revoke Counselor–Scout Connection?',
+      description: `Removes the connection between ${conn.counselorName} and ${conn.scoutName}. The Counselor will immediately lose workbook access.`,
+      confirmLabel: 'Revoke Connection',
+      tone: 'rose',
+      onConfirm: async () => {
+        await deleteDoc(doc(db, 'counselorConnections', conn.id));
+        if (conn.scoutUid && conn.counselorUid) {
+          await deleteDoc(
+            doc(db, 'users', conn.scoutUid, 'authorizedCounselors', conn.counselorUid)
+          ).catch(() => {});
+          const detId = `${conn.counselorUid}_${conn.scoutUid}`;
+          if (detId !== conn.id) {
+            await deleteDoc(doc(db, 'counselorConnections', detId)).catch(() => {});
+          }
+        }
+        await writeAuditLog(
+          'REVOKE_CONNECTION',
+          `${conn.counselorName} ↔ ${conn.scoutName}`,
+          `Removed connection ${conn.id}`
+        );
+        await loadAdminData();
+        showToast('Connection revoked.');
+      },
+    });
+  };
+
+  const handleDeleteRequest = (req: AdminRequestRow) => {
+    openConfirmModal({
+      title: 'Remove Pending Connection Request?',
+      description: `Removes the ${req.status} request from ${req.fromName} to ${req.toName}.`,
+      confirmLabel: 'Remove Request',
+      tone: 'amber',
+      onConfirm: async () => {
+        await deleteDoc(doc(db, 'connectionRequests', req.id));
+        await writeAuditLog(
+          'DELETE_CONNECTION_REQUEST',
+          `${req.fromName} → ${req.toName}`,
+          `Deleted request ${req.id} (${req.type})`
+        );
+        await loadAdminData();
+        showToast('Connection request removed.');
+      },
+    });
+  };
+
+  function openEditUserProfile(targetUser: AdminUserRow) {
+    setEditingProfileUser(targetUser);
+    setEditFirstName(targetUser.firstName ?? '');
+    setEditRole(targetUser.role);
+    setEditLastName(targetUser.lastName ?? '');
+    setEditTroopNumber(targetUser.troopNumber ?? '');
+    setEditCouncil(targetUser.council ?? '');
+    setEditMemberId(targetUser.memberId ?? '');
+    setEditProfileError(null);
+  }
+
+  function resetAllOptionalProfileFields() {
+    setEditLastName('');
+    setEditTroopNumber('');
+    setEditCouncil('');
+    setEditMemberId('');
+  }
+
+  async function handleSaveEditedUserProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingProfileUser) return;
+    const targetUid = editingProfileUser.uid;
+    const cleanFirst = editFirstName.trim();
+    if (!cleanFirst) {
+      setEditProfileError('First name cannot be empty.');
+      return;
+    }
+
+    setSavingUserProfile(true);
+    setEditProfileError(null);
+
+    try {
+      const cleanLast = editLastName.trim();
+      const cleanTroop = editTroopNumber.trim();
+      const cleanCouncil = editCouncil.trim();
+      const cleanMemberId = editMemberId.trim();
+
+      await updateDoc(doc(db, 'users', targetUid), {
+        firstName: cleanFirst,
+        lastName: cleanLast ? cleanLast : deleteField(),
+        troopNumber: cleanTroop ? cleanTroop : deleteField(),
+        council: cleanCouncil ? cleanCouncil : deleteField(),
+        memberId: cleanMemberId ? cleanMemberId : deleteField(),
+        role: editRole,
+        isAdmin: editRole === 'admin',
+        updatedAt: serverTimestamp(),
+      });
+
+      await writeAuditLog(
+        'EDIT_USER_PROFILE',
+        `${cleanFirst} (${editingProfileUser.email || targetUid})`,
+        `Updated profile & role (${editRole})`
+      );
+      await loadAdminData();
+      setEditingProfileUser(null);
+      showToast(`Saved profile for ${cleanFirst}.`);
+    } catch (err: any) {
+      setEditProfileError(err?.message || 'Failed to update user profile.');
+    } finally {
+      setSavingUserProfile(false);
+    }
+  }
 
   const handleSavePlatformNotice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -490,7 +855,7 @@ useEffect(() => {
     const badgeName = BADGE_CATALOG[enr.badgeId]?.name || enr.badgeId;
     openConfirmModal({
       title: 'Revoke Live Share Link?',
-      description: `Anyone currently holding the read-only link for ${ownerName}'s ${badgeName} workbook will immediately lose access. The user can re-enable sharing later if needed.`,
+      description: `Anyone holding the read-only link for ${ownerName}'s ${badgeName} workbook will immediately lose access.`,
       confirmLabel: 'Revoke Share Link',
       tone: 'amber',
       onConfirm: async () => {
@@ -515,7 +880,6 @@ useEffect(() => {
   const handleRevokeAllShareLinks = () => {
     const activeShares = enrollments.filter((e) => e.shareEnabled);
     if (activeShares.length === 0) return;
-
     openConfirmModal({
       title: `Revoke All ${activeShares.length} Active Share Links?`,
       description:
@@ -552,7 +916,7 @@ useEffect(() => {
         nextStatus === 'workbook_complete'
           ? `Mark ${badgeName} Workbook Complete?`
           : `Reopen ${badgeName} Workbook as Active?`,
-      description: `Updates the metadata status for ${ownerName}'s ${badgeName} workbook to "${nextStatus}". Saved requirement responses are not altered.`,
+      description: `Updates metadata status for ${ownerName}'s ${badgeName} workbook to "${nextStatus}".`,
       confirmLabel: 'Update Status',
       tone: 'emerald',
       onConfirm: async () => {
@@ -575,7 +939,7 @@ useEffect(() => {
     const badgeName = BADGE_CATALOG[enr.badgeId]?.name || enr.badgeId;
     openConfirmModal({
       title: `Delete ${badgeName} Enrollment Record?`,
-      description: `This permanently removes the ${badgeName} workbook enrollment metadata for ${ownerName} and revokes any active share link. Type DELETE below to confirm.`,
+      description: `Permanently removes the ${badgeName} workbook enrollment metadata for ${ownerName}. Type DELETE below to confirm.`,
       confirmLabel: 'Delete Enrollment',
       tone: 'rose',
       requireTypedText: 'DELETE',
@@ -599,7 +963,7 @@ useEffect(() => {
     openConfirmModal({
       title: `Reset Profile Setup for ${targetUser.name}?`,
       description:
-        'Clears optional troop/council fields so the user is prompted to re-enter their profile details cleanly on next visit. Type RESET below to confirm.',
+        'Clears optional troop/council fields so the user can re-enter them cleanly. Type RESET below to confirm.',
       confirmLabel: 'Reset Profile Fields',
       tone: 'amber',
       requireTypedText: 'RESET',
@@ -647,26 +1011,36 @@ useEffect(() => {
     openConfirmModal({
       title: 'Download Aggregate Oversight CSV?',
       description:
-        'Exports a privacy-safe CSV containing account names, troop numbers, and badge enrollment counts (no requirement answers or personal attachments).',
+        'Exports a privacy-safe CSV containing account names, roles, Member IDs, troop numbers, and enrollment counts (no workbook answers).',
       confirmLabel: 'Download CSV',
       tone: 'emerald',
       onConfirm: async () => {
-        const header = ['Name', 'Email', 'Troop/Unit', 'Enrolled Workbooks', 'Completed Workbooks', 'Active Share Links', 'Joined'];
+        const header = [
+          'Name',
+          'Email',
+          'Role',
+          'Member ID',
+          'Status',
+          'Troop/Unit',
+          'Linked Connections',
+          'Enrolled Workbooks',
+          'Joined',
+        ];
         const rows = users.map((u) => {
           const uEnrs = enrollments.filter((e) => e.uid === u.uid);
-          const comp = uEnrs.filter((e) => e.status === 'workbook_complete').length;
-          const shared = uEnrs.filter((e) => e.shareEnabled).length;
           return [
             u.name,
             u.email,
+            roleLabel(u.role),
+            u.memberId || '',
+            u.disabled ? 'Suspended' : 'Active',
             u.troopNumber || 'Unassigned',
+            String(connectionsCountByUid.get(u.uid) || 0),
             String(uEnrs.length),
-            String(comp),
-            String(shared),
             u.createdAt || '',
           ].map((val) => `"${val.replace(/"/g, '""')}"`);
         });
-        const csv = [header.join(','), ...rows.map((r) => r.join(','))].join("\\n");
+        const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -674,7 +1048,11 @@ useEffect(() => {
         a.download = `mb-buddy-oversight-${new Date().toISOString().slice(0, 10)}.csv`;
         a.click();
         URL.revokeObjectURL(url);
-        await writeAuditLog('EXPORT_OVERSIGHT_CSV', 'Roster Metadata', `Exported ${users.length} account rows`);
+        await writeAuditLog(
+          'EXPORT_OVERSIGHT_CSV',
+          'Roster Metadata',
+          `Exported ${users.length} account rows`
+        );
         await loadAdminData();
         showToast('Downloaded oversight CSV report.');
       },
@@ -687,67 +1065,6 @@ useEffect(() => {
     window.setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 2000);
   };
 
-  // --- Computed Aggregates ---
-  const badgeStats = useMemo(() => {
-    return Object.values(BADGE_CATALOG).map((badge) => {
-      const matching = enrollments.filter((e) => e.badgeId === badge.id);
-      const completed = matching.filter((e) => e.status === 'workbook_complete').length;
-      const shared = matching.filter((e) => e.shareEnabled).length;
-      const pct = matching.length > 0 ? Math.round((completed / matching.length) * 100) : 0;
-      return { badge, total: matching.length, completed, shared, pct };
-    });
-  }, [enrollments]);
-
-  const unitStats = useMemo(() => {
-    const map = new Map<string, { unit: string; accounts: number; workbooks: number }>();
-    for (const u of users) {
-      const label = u.troopNumber ? `Troop ${u.troopNumber}` : 'No Troop Assigned';
-      const entry = map.get(label) || { unit: label, accounts: 0, workbooks: 0 };
-      entry.accounts += 1;
-      entry.workbooks += enrollments.filter((e) => e.uid === u.uid).length;
-      map.set(label, entry);
-    }
-    return [...map.values()].sort((a, b) => b.workbooks - a.workbooks || b.accounts - a.accounts);
-  }, [users, enrollments]);
-
-  const filteredUsers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return users.filter((u) => {
-      const uEnrs = enrollments.filter((e) => e.uid === u.uid);
-      if (userFilter === 'with_workbooks' && uEnrs.length === 0) return false;
-      if (userFilter === 'no_workbooks' && uEnrs.length > 0) return false;
-      if (userFilter === 'incomplete_profile' && u.firstName) return false;
-
-      if (!q) return true;
-      return (
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.uid.toLowerCase().includes(q) ||
-        u.troopNumber.toLowerCase().includes(q)
-      );
-    });
-  }, [users, enrollments, searchQuery, userFilter]);
-
-  const activeShareRows = useMemo(() => {
-    return enrollments
-      .filter((e) => e.shareEnabled)
-      .map((enr) => {
-        const owner = users.find((u) => u.uid === enr.uid);
-        return {
-          enr,
-          ownerName: owner?.name || 'Unknown User',
-          ownerUnit: owner?.troopNumber ? `Troop ${owner.troopNumber}` : '—',
-          badgeName: BADGE_CATALOG[enr.badgeId]?.name || enr.badgeId,
-        };
-      });
-  }, [enrollments, users]);
-
-  const selectedUser = useMemo(
-    () => users.find((u) => u.uid === selectedUserUid) || null,
-    [users, selectedUserUid]
-  );
-
-  // Loading & Unauthenticated Standalone Sign-In
   if (checking) {
     return (
       <div className="py-16 text-center text-sm text-slate-500">
@@ -756,9 +1073,13 @@ useEffect(() => {
     );
   }
 
+  if (embedded && (!user || !isAdmin)) {
+    return <Navigate to="/" replace />;
+  }
+
   if (!user || !isAdmin) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
           <div className="flex items-center justify-between">
             <Link
@@ -775,22 +1096,9 @@ useEffect(() => {
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">Admin Panel Sign In</h1>
             <p className="text-xs text-slate-500">
-              Sign in with your native <code className="font-mono">@mb-buddy.web.app</code> administrator account.
+              Sign in with your administrator account.
             </p>
           </div>
-
-          {user && !isAdmin && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-center justify-between gap-2">
-              <span>Signed in as {user.email} (no admin claim).</span>
-              <button
-                type="button"
-                onClick={() => signOut(auth)}
-                className="font-bold underline shrink-0"
-              >
-                Sign Out
-              </button>
-            </div>
-          )}
 
           {authError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
@@ -800,9 +1108,7 @@ useEffect(() => {
 
           <form onSubmit={handleAdminLogin} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Admin Email
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Admin Email</label>
               <input
                 type="email"
                 required
@@ -811,11 +1117,8 @@ useEffect(() => {
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
               />
             </div>
-
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
               <input
                 type="password"
                 required
@@ -825,7 +1128,6 @@ useEffect(() => {
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
               />
             </div>
-
             <button
               type="submit"
               disabled={signingIn}
@@ -838,15 +1140,6 @@ useEffect(() => {
       </div>
     );
   }
-
-  const completedCount = enrollments.filter((e) => e.status === 'workbook_complete').length;
-  const completionRate =
-    enrollments.length > 0 ? Math.round((completedCount / enrollments.length) * 100) : 0;
-  const catalogList = Object.values(BADGE_CATALOG);
-  const eagleCount = catalogList.filter((b) => b.isEagleRequired).length;
-
-
-
 
   return (
     <div className={embedded ? 'space-y-6' : 'min-h-screen bg-slate-50 text-slate-900'}>
@@ -884,14 +1177,14 @@ useEffect(() => {
         {/* Top Title & Quick Actions Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900">Admin Panel &amp; Controls</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold text-slate-900">Admin Panel &amp; YPT Oversight</h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                 <ShieldCheck className="h-3 w-3" /> {user.email}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Platform oversight, share-link moderation, and announcement controls with youth data minimization.
+              Real-time platform metrics, role governance, Two-Deep compliance monitoring, and moderation.
             </p>
           </div>
 
@@ -908,7 +1201,7 @@ useEffect(() => {
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Export CSV
@@ -929,10 +1222,10 @@ useEffect(() => {
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-start gap-3 text-xs text-emerald-950">
           <EyeOff className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <div className="font-bold">Privacy &amp; Data Minimization Boundary Active</div>
+            <div className="font-bold">Privacy &amp; Youth Protection Boundary Active</div>
             <p className="text-emerald-900/90 leading-relaxed">
-              <span className="font-semibold">Visible here:</span> Account roster, troop numbers, badge enrollment counts, completion rates, active share-link status, and audit logs.{' '}
-              <span className="font-semibold">Blocked at database level:</span> Individual requirement answers, financial budgets, counselor contact info, and uploaded files.
+              <span className="font-semibold">Visible here:</span> Account roster, roles, connection counts, Two-Deep compliance status, enrollment counts, and immutable audit logs.{' '}
+              <span className="font-semibold">Protected:</span> Minor workbook answers, financial budgets, and private attachments are never displayed here.
             </p>
           </div>
         </div>
@@ -943,54 +1236,62 @@ useEffect(() => {
           </div>
         )}
 
-        {/* 5 KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {/* 5 Live Executive KPI Stat Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Users className="h-3.5 w-3.5 text-emerald-700" /> Accounts
+              <Users className="h-3.5 w-3.5 text-emerald-700" /> Total Users
             </div>
             <div className="mt-1.5 text-2xl font-bold text-slate-900">
               {loadingData ? '—' : users.length}
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">Registered users</div>
+            <div className="text-[11px] text-slate-500 mt-1 leading-tight">
+              {roleBreakdown.scout} Scouts • {roleBreakdown.counselor} MBCs • {roleBreakdown.parent} Parents • {roleBreakdown.other} Leaders
+            </div>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Award className="h-3.5 w-3.5 text-emerald-700" /> Workbooks
+              <UserCheck className="h-3.5 w-3.5 text-emerald-700" /> Active Connections
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-slate-900">
+              {loadingData ? '—' : twoDeepMetrics.totalActive}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">Active Scout–MBC links</div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <Clock className="h-3.5 w-3.5 text-amber-600" /> Pending Requests
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-slate-900">
+              {loadingData ? '—' : pendingRequests.length}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">Awaiting Inbox approval</div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <Award className="h-3.5 w-3.5 text-emerald-700" /> Badges Started
             </div>
             <div className="mt-1.5 text-2xl font-bold text-slate-900">
               {loadingData ? '—' : enrollments.length}
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">Total enrolled</div>
+            <div className="text-[11px] text-slate-500 mt-1">
+              {enrollments.filter((e) => e.status === 'workbook_complete').length} completed
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 col-span-2 lg:col-span-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" /> Completed
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" /> Two-Deep Rate
             </div>
             <div className="mt-1.5 text-2xl font-bold text-slate-900">
-              {loadingData ? '—' : completedCount}
+              {loadingData ? '—' : `${twoDeepMetrics.complianceRate}%`}
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">{completionRate}% completion rate</div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Link2 className="h-3.5 w-3.5 text-emerald-700" /> Share Links
+            <div className="text-[11px] text-slate-500 mt-1">
+              {twoDeepMetrics.compliantCount} / {twoDeepMetrics.totalActive} with 2nd adult
             </div>
-            <div className="mt-1.5 text-2xl font-bold text-slate-900">
-              {loadingData ? '—' : activeShareRows.length}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">Live read-only links</div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 col-span-2 sm:col-span-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Layers className="h-3.5 w-3.5 text-emerald-700" /> Catalog
-            </div>
-            <div className="mt-1.5 text-2xl font-bold text-slate-900">{catalogList.length}</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">{eagleCount} Eagle-required</div>
           </div>
         </div>
 
@@ -998,9 +1299,19 @@ useEffect(() => {
         <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
           {(
             [
-              { id: 'overview', label: 'Overview & Controls', icon: Sliders },
-              { id: 'users', label: `Users & Workbooks (${users.length})`, icon: UserCog },
-              { id: 'shares', label: `Live Share Links (${activeShareRows.length})`, icon: Link2 },
+              { id: 'overview', label: 'Overview', icon: Sliders },
+              { id: 'users', label: `Users & Roles (${users.length})`, icon: UserCog },
+              {
+                id: 'compliance',
+                label: `Two-Deep YPT (${twoDeepMetrics.nonCompliant.length} alerts)`,
+                icon: ShieldAlert,
+              },
+              {
+                id: 'connections',
+                label: `Connections & Requests (${connections.length})`,
+                icon: Layers,
+              },
+              { id: 'shares', label: `Share Links (${activeShareRows.length})`, icon: Link2 },
               { id: 'audit', label: `Audit Log (${auditLogs.length})`, icon: History },
             ] as { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
           ).map((tab) => {
@@ -1127,13 +1438,12 @@ useEffect(() => {
 
             {/* Merit Badge Catalog Analytics */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-              <h2 className="text-sm font-bold text-slate-900">Merit Badge Catalog &amp; Completion</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                Merit Badge Catalog &amp; Completion
+              </h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 {badgeStats.map(({ badge, total, completed, shared, pct }) => (
-                  <div
-                    key={badge.id}
-                    className="rounded-xl border border-slate-200 p-4 space-y-3"
-                  >
+                  <div key={badge.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
                     <div className="flex items-center gap-3">
                       <BadgeArtwork
                         src={badge.imageUrl}
@@ -1146,7 +1456,7 @@ useEffect(() => {
                           {badge.name}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Slug: <code className="font-mono">/badges/{badge.id}</code>
+                          Version {badge.activeVersion}
                         </div>
                       </div>
                     </div>
@@ -1167,7 +1477,6 @@ useEffect(() => {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                      <span>Version {badge.activeVersion}</span>
                       <span>{shared} shared link{shared === 1 ? '' : 's'}</span>
                     </div>
                   </div>
@@ -1179,9 +1488,11 @@ useEffect(() => {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">Unit / Troop Activity Summary</h2>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Unit / Troop Activity Summary
+                  </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Search or browse troops matched to their registered Scouting America council.
+                    Search troops matched to their registered Scouting America council.
                   </p>
                 </div>
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
@@ -1190,7 +1501,6 @@ useEffect(() => {
                 </span>
               </div>
 
-              {/* Search & Council Filter Toolbar */}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1198,44 +1508,32 @@ useEffect(() => {
                     type="text"
                     value={troopSearchQuery}
                     onChange={(e) => setTroopSearchQuery(e.target.value)}
-                    placeholder="Search by troop #, council, or scout name..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    placeholder="Search by troop #, council, or member name..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
                   />
-                  {troopSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setTroopSearchQuery('')}
-                      aria-label="Clear unit search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
                 </div>
-
                 <select
                   value={selectedCouncilFilter}
                   onChange={(e) => setSelectedCouncilFilter(e.target.value)}
                   aria-label="Filter by council"
-                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 sm:max-w-xs"
+                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 sm:max-w-xs"
                 >
                   <option value="ALL">All Councils ({troopCouncilSummary.length})</option>
-                  {availableCouncils.map((councilName) => (
-                    <option key={councilName} value={councilName}>
-                      {councilName}
+                  {availableCouncils.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
                     </option>
                   ))}
                   <option value="NONE">No Council Set</option>
                 </select>
               </div>
 
-              {/* Compact Scrollable Unit Directory */}
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
                 {filteredTroopCouncilSummary.length > 0 ? (
                   filteredTroopCouncilSummary.map((group) => (
                     <div
                       key={group.key}
-                      className="flex flex-col justify-between gap-2 px-4 py-3 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:gap-4"
+                      className="flex flex-col justify-between gap-2 px-4 py-3 hover:bg-slate-50/80 sm:flex-row sm:items-center sm:gap-4"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1247,34 +1545,16 @@ useEffect(() => {
                             <span>{group.council || 'No Council Set'}</span>
                           </span>
                         </div>
-                        {group.scoutNames.length > 0 && (
-                          <p className="mt-1 truncate text-xs text-slate-500">
-                            Scouts: {group.scoutNames.join(', ')}
-                          </p>
-                        )}
                       </div>
-
-                      <div className="shrink-0 self-start sm:self-center">
-                        <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
-                          {group.userCount} {group.userCount === 1 ? 'scout' : 'scouts'} • {group.workbookCount}{' '}
-                          {group.workbookCount === 1 ? 'workbook' : 'workbooks'}
-                        </span>
-                      </div>
+                      <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+                        {group.userCount} {group.userCount === 1 ? 'member' : 'members'} •{' '}
+                        {group.workbookCount} {group.workbookCount === 1 ? 'workbook' : 'workbooks'}
+                      </span>
                     </div>
                   ))
                 ) : (
                   <div className="px-4 py-6 text-center text-xs text-slate-500">
-                    No troops or councils match your search.{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTroopSearchQuery('');
-                        setSelectedCouncilFilter('ALL');
-                      }}
-                      className="font-semibold text-emerald-700 hover:underline"
-                    >
-                      Reset filters
-                    </button>
+                    No troops or councils match your search.
                   </div>
                 )}
               </div>
@@ -1282,26 +1562,32 @@ useEffect(() => {
           </div>
         )}
 
-        {/* TAB 2: USERS & WORKBOOKS MANAGEMENT */}
+        {/* TAB 2: USER & ROLE DIRECTORY MANAGEMENT */}
         {activeTab === 'users' && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'all', label: 'All' },
-                    { id: 'with_workbooks', label: 'With Workbooks' },
-                    { id: 'no_workbooks', label: 'No Workbooks' },
-                    { id: 'incomplete_profile', label: 'Incomplete Profile' },
-                  ] as { id: UserFilter; label: string }[]
+                    { id: 'all', label: `All (${users.length})` },
+                    { id: 'scout', label: `Scouts (${roleBreakdown.scout})` },
+                    { id: 'counselor', label: `Counselors (${roleBreakdown.counselor})` },
+                    { id: 'parent', label: `Parents (${roleBreakdown.parent})` },
+                    { id: 'other', label: `Leaders (${roleBreakdown.other})` },
+                    { id: 'admin', label: `Admins (${roleBreakdown.admin})` },
+                    {
+                      id: 'disabled',
+                      label: `Suspended (${users.filter((u) => u.disabled).length})`,
+                    },
+                  ] as { id: AdminRoleFilter; label: string }[]
                 ).map((f) => (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => setUserFilter(f.id)}
+                    onClick={() => setRoleFilter(f.id)}
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      userFilter === f.id
-                        ? 'bg-slate-900 text-white'
+                      roleFilter === f.id
+                        ? 'bg-emerald-700 text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -1310,11 +1596,11 @@ useEffect(() => {
                 ))}
               </div>
 
-              <div className="relative w-full sm:w-64">
+              <div className="relative w-full sm:w-72">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search name, email, troop, UID..."
+                  placeholder="Search name, email, Member ID, troop..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs focus:border-emerald-700 focus:outline-none"
@@ -1326,10 +1612,10 @@ useEffect(() => {
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                    <th className="px-3.5 py-2.5 font-bold">Account</th>
-                    <th className="px-3.5 py-2.5 font-bold">Troop / Unit</th>
-                    <th className="px-3.5 py-2.5 font-bold">Enrolled Workbooks</th>
-                    <th className="px-3.5 py-2.5 font-bold">Joined</th>
+                    <th className="px-3.5 py-2.5 font-bold">Member</th>
+                    <th className="px-3.5 py-2.5 font-bold">Role</th>
+                    <th className="px-3.5 py-2.5 font-bold">Member ID / Troop</th>
+                    <th className="px-3.5 py-2.5 font-bold">Links &amp; Badges</th>
                     <th className="px-3.5 py-2.5 font-bold text-right">Controls</th>
                   </tr>
                 </thead>
@@ -1340,80 +1626,101 @@ useEffect(() => {
                         Loading accounts...
                       </td>
                     </tr>
-                  ) : filteredUsers.length === 0 ? (
+                  ) : paginatedUsers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-3.5 py-6 text-center text-slate-400">
                         No matching user accounts.
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((u) => {
+                    paginatedUsers.map((u) => {
                       const uEnrs = enrollments.filter((e) => e.uid === u.uid);
+                      const linkCount = connectionsCountByUid.get(u.uid) || 0;
+                      const isSelf = u.uid === user.uid;
                       return (
                         <tr key={u.uid} className="align-top hover:bg-slate-50/70">
                           <td className="px-3.5 py-3">
-                            <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
                               <span>{u.name}</span>
-                              {u.uid === user.uid && (
+                              {isSelf && (
                                 <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                                   You
                                 </span>
                               )}
+                              {u.disabled && (
+                                <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+                                  Suspended
+                                </span>
+                              )}
                             </div>
                             {u.email && <div className="text-[11px] text-slate-500">{u.email}</div>}
-                            <button
-                              type="button"
-                              onClick={() => copyText(u.uid, u.uid)}
-                              className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-slate-400 hover:text-slate-700"
-                            >
-                              {u.uid.slice(0, 12)}...
-                              {copiedId === u.uid ? (
-                                <Check className="h-2.5 w-2.5 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-2.5 w-2.5" />
-                              )}
-                            </button>
                           </td>
-                          <td className="px-3.5 py-3 text-slate-700">
-                            {u.troopNumber ? `Troop ${u.troopNumber}` : '—'}
-                            {u.council && (
-                              <div className="text-[11px] text-slate-400">{u.council}</div>
-                            )}
-                          </td>
+
                           <td className="px-3.5 py-3">
-                            {uEnrs.length === 0 ? (
-                              <span className="text-slate-400">No workbooks</span>
-                            ) : (
-                              <div className="flex flex-wrap gap-1.5">
-                                {uEnrs.map((e) => {
-                                  const bName = BADGE_CATALOG[e.badgeId]?.name || e.badgeId;
-                                  return (
-                                    <span
-                                      key={e.id}
-                                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-800"
-                                    >
-                                      {bName}
-                                      {e.status === 'workbook_complete' && (
-                                        <span className="text-emerald-700 font-bold">✓</span>
-                                      )}
-                                      {e.shareEnabled && (
-                                        <span className="text-amber-700 font-bold">• Shared</span>
-                                      )}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3.5 py-3 text-slate-500">{u.createdAt || '—'}</td>
-                          <td className="px-3.5 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedUserUid(u.uid)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-emerald-600 hover:text-emerald-800"
+                            <select
+                              aria-label={`Change role for ${u.name}`}
+                              value={u.role}
+                              disabled={isSelf}
+                              onChange={(e) =>
+                                handleQuickRoleChange(u, e.target.value as AdminUserRow['role'])
+                              }
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 disabled:opacity-60"
                             >
-                              <UserCog className="h-3.5 w-3.5" /> Manage
-                            </button>
+                              <option value="scout">Scout</option>
+                              <option value="counselor">Counselor</option>
+                              <option value="parent">Parent</option>
+                              <option value="other">Unit Leader</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          </td>
+
+                          <td className="px-3.5 py-3 text-slate-700">
+                            {u.memberId ? (
+                              <span className="font-mono text-[11px] font-semibold">
+                                #{u.memberId}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">No Member ID</span>
+                            )}
+                            <div className="text-[11px] text-slate-500">
+                              {u.troopNumber ? `Troop ${u.troopNumber}` : 'No troop'}
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-3 text-slate-700">
+                            <div>
+                              <span className="font-semibold">{linkCount}</span> active{' '}
+                              {linkCount === 1 ? 'link' : 'links'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {uEnrs.length} {uEnrs.length === 1 ? 'workbook' : 'workbooks'}
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {!isSelf && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserDisabled(u)}
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                                    u.disabled
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                      : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                  }`}
+                                >
+                                  <Ban className="h-3.5 w-3.5" />
+                                  {u.disabled ? 'Reactivate' : 'Suspend'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedUserUid(u.uid)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-emerald-600"
+                              >
+                                <UserCog className="h-3.5 w-3.5" /> Manage
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1422,17 +1729,230 @@ useEffect(() => {
                 </tbody>
               </table>
             </div>
+
+            {totalUserPages > 1 && (
+              <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                <span>
+                  Page {userPage} of {totalUserPages} ({filteredUsers.length} users)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={userPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={userPage >= totalUserPages}
+                    onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
+                    className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
-        {/* TAB 3: LIVE SHARE LINKS MODERATION */}
+        {/* TAB 3: TWO-DEEP LEADERSHIP & YOUTH PROTECTION AUDIT */}
+        {activeTab === 'compliance' && (
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Two-Deep Leadership Compliance Overview
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Active Scout–Counselor connections must copy at least one Parent/Guardian or Unit Leader before Counselor comments unlock.
+                  </p>
+                </div>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-800">
+                  {twoDeepMetrics.complianceRate}% Compliant ({twoDeepMetrics.compliantCount} /{' '}
+                  {twoDeepMetrics.totalActive})
+                </span>
+              </div>
+
+              <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all"
+                  style={{ width: `${twoDeepMetrics.complianceRate}%` }}
+                />
+              </div>
+
+              {twoDeepMetrics.nonCompliant.length === 0 ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center text-xs font-semibold text-emerald-800">
+                  All active Scout–Counselor connections currently have a copied 2nd adult!
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="text-xs font-bold text-amber-800 flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    Active Connections Missing a Copied 2nd Adult ({twoDeepMetrics.nonCompliant.length})
+                  </div>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-amber-200 bg-amber-50/40">
+                    {twoDeepMetrics.nonCompliant.map((conn) => (
+                      <div
+                        key={conn.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-3.5"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            Counselor: {conn.counselorName} ↔ Scout: {conn.scoutName}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {conn.badgeNames.length > 0
+                              ? `Badges: ${conn.badgeNames.join(', ')}`
+                              : 'No specific badges assigned yet'}{' '}
+                            • Notes currently locked by Two-Deep policy
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveConnection(conn)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Revoke
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: CONNECTION & REQUEST MODERATION */}
+        {activeTab === 'connections' && (
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Pending Connection Requests ({pendingRequests.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Clear stuck or invalid pending requests without exposing private workbook data.
+                </p>
+              </div>
+              {pendingRequests.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
+                  No pending connection requests right now.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {pendingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-3.5"
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          {req.fromName} → {req.toName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Type: {req.type}
+                          {req.badgeNames.length > 0 ? ` • Badges: ${req.badgeNames.join(', ')}` : ''}
+                          {req.createdAt ? ` • ${req.createdAt}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRequest(req)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Remove Request
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  All Counselor &amp; Parent Connections ({connections.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Inspect and revoke invalid or outdated connections.
+                </p>
+              </div>
+              {connections.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
+                  No connections found.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="px-3.5 py-2.5 font-bold">Counselor / Adult</th>
+                        <th className="px-3.5 py-2.5 font-bold">Scout</th>
+                        <th className="px-3.5 py-2.5 font-bold">Status &amp; Two-Deep</th>
+                        <th className="px-3.5 py-2.5 font-bold text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {connections.map((conn) => {
+                        const compliant = isConnectionTwoDeepCompliant(conn);
+                        return (
+                          <tr key={conn.id} className="hover:bg-slate-50/70">
+                            <td className="px-3.5 py-2.5 font-semibold text-slate-900">
+                              {conn.counselorName}
+                              {conn.badgeNames.length > 0 && (
+                                <div className="text-[11px] font-normal text-slate-500">
+                                  {conn.badgeNames.join(', ')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-slate-700">{conn.scoutName}</td>
+                            <td className="px-3.5 py-2.5">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 mr-1.5">
+                                {conn.status}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  compliant
+                                    ? 'bg-emerald-50 text-emerald-800'
+                                    : 'bg-amber-50 text-amber-800'
+                                }`}
+                              >
+                                {compliant ? 'Two-Deep OK' : 'Needs 2nd Adult'}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveConnection(conn)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3 w-3" /> Revoke
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 5: LIVE SHARE LINKS MODERATION */}
         {activeTab === 'shares' && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Active Read-Only Share Links</h2>
                 <p className="text-xs text-slate-500">
-                  Moderate public <code className="font-mono">/share/:shareId</code> links without viewing private workbook content.
+                  Moderate public read-only workbook links without viewing private content.
                 </p>
               </div>
               {activeShareRows.length > 0 && (
@@ -1509,14 +2029,14 @@ useEffect(() => {
           </section>
         )}
 
-        {/* TAB 4: AUDIT LOG */}
+        {/* TAB 6: AUDIT LOG */}
         {activeTab === 'audit' && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Immutable Admin Action Log</h2>
                 <p className="text-xs text-slate-500">
-                  Records every administrative action for accountability and compliance.
+                  Records administrative and moderation events for compliance accountability.
                 </p>
               </div>
               <button
@@ -1530,7 +2050,7 @@ useEffect(() => {
 
             {auditLogs.length === 0 ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                No admin actions recorded yet. Actions taken in this panel will appear here automatically.
+                No admin actions recorded yet.
               </div>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -1553,7 +2073,9 @@ useEffect(() => {
                         <td className="px-3.5 py-2.5 text-slate-800">{log.target}</td>
                         <td className="px-3.5 py-2.5 text-slate-600">{log.details}</td>
                         <td className="px-3.5 py-2.5 text-slate-500">{log.actorEmail}</td>
-                        <td className="px-3.5 py-2.5 text-slate-500">{log.createdAt || 'Just now'}</td>
+                        <td className="px-3.5 py-2.5 text-slate-500">
+                          {log.createdAt || 'Just now'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1581,10 +2103,11 @@ useEffect(() => {
                   className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit / Reset Scout Profile</span>
+                  <span>Edit Profile &amp; Role</span>
                 </button>
-                <p className="text-xs text-slate-500">
-                  {selectedUser.email || 'No email'} • UID: <code className="font-mono">{selectedUser.uid}</code>
+                <p className="text-xs text-slate-500 mt-1">
+                  {selectedUser.email || 'No email'} • Role: {roleLabel(selectedUser.role)} • Linked
+                  Connections: {connectionsCountByUid.get(selectedUser.uid) || 0}
                 </p>
               </div>
               <button
@@ -1594,27 +2117,6 @@ useEffect(() => {
               >
                 <X className="h-4 w-4" />
               </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl bg-slate-50 p-3">
-                <div className="text-slate-400 text-[11px]">Troop / Unit</div>
-                <div className="font-semibold text-slate-800 mt-0.5">
-                  {selectedUser.troopNumber ? `Troop ${selectedUser.troopNumber}` : 'Not set'}
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3">
-                <div className="text-slate-400 text-[11px]">Council</div>
-                <div className="font-semibold text-slate-800 mt-0.5">
-                  {selectedUser.council || 'Not set'}
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3 col-span-2 sm:col-span-1">
-                <div className="text-slate-400 text-[11px]">Joined</div>
-                <div className="font-semibold text-slate-800 mt-0.5">
-                  {selectedUser.createdAt || '—'}
-                </div>
-              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -1685,7 +2187,7 @@ useEffect(() => {
                   onClick={() => handleResetUserProfile(selectedUser)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset Optional Profile Fields
+                  <RotateCcw className="h-3.5 w-3.5" /> Reset Optional Fields
                 </button>
 
                 {selectedUser.uid !== user.uid && (
@@ -1742,7 +2244,11 @@ useEffect(() => {
             {confirmDialog.requireTypedText && (
               <div className="space-y-1.5 pt-1">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Type <code className="font-mono font-bold text-rose-700">{confirmDialog.requireTypedText}</code> to confirm:
+                  Type{' '}
+                  <code className="font-mono font-bold text-rose-700">
+                    {confirmDialog.requireTypedText}
+                  </code>{' '}
+                  to confirm:
                 </label>
                 <input
                   type="text"
@@ -1789,7 +2295,7 @@ useEffect(() => {
           </div>
         </div>
       )}
-    
+
       {/* Admin Edit / Reset User Profile Modal */}
       {editingProfileUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
@@ -1798,10 +2304,13 @@ useEffect(() => {
               <div>
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                  <h3 className="text-base font-bold text-slate-900">Edit or Reset Scout Profile</h3>
+                  <h3 className="text-base font-bold text-slate-900">Edit User Profile &amp; Role</h3>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Account: <span className="font-medium text-slate-700">{editingProfileUser.email || editingProfileUser.uid}</span>
+                  Account:{' '}
+                  <span className="font-medium text-slate-700">
+                    {editingProfileUser.email || editingProfileUser.uid}
+                  </span>
                 </p>
               </div>
               <button
@@ -1815,7 +2324,7 @@ useEffect(() => {
 
             <form onSubmit={handleSaveEditedUserProfile} className="mt-4 space-y-4">
               {editProfileError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
                   {editProfileError}
                 </div>
               )}
@@ -1826,120 +2335,76 @@ useEffect(() => {
                 </label>
                 <select
                   value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as any)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                  onChange={(e) => setEditRole(e.target.value as AdminUserRow['role'])}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 >
                   <option value="scout">Scout</option>
                   <option value="counselor">Counselor (Merit Badge Counselor)</option>
                   <option value="parent">Parent / Guardian</option>
-                  <option value="other">Adult Leader (Other Adult)</option>
+                  <option value="other">Unit Leader (Other Adult)</option>
                   <option value="admin">Admin (Full Platform Access)</option>
                 </select>
               </div>
 
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">First Name *</label>
-                  <button
-                    type="button"
-                    onClick={() => setEditFirstName('Scout')}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-emerald-700"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset to &ldquo;Scout&rdquo;
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={editFirstName}
-                  onChange={(e) => setEditFirstName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Last Name (Optional)</label>
-                  <button
-                    type="button"
-                    onClick={() => setEditLastName('')}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={editLastName}
-                  onChange={(e) => setEditLastName(e.target.value)}
-                  placeholder="Cleared / Not set"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700">Troop Number (Optional)</label>
-                    <button
-                      type="button"
-                      onClick={() => setEditTroopNumber('')}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Reset
-                    </button>
-                  </div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    First Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={editFirstName}
+                    onChange={(e) => setEditFirstName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Last Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editLastName}
+                    onChange={(e) => setEditLastName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Troop Number
+                  </label>
                   <input
                     type="text"
                     value={editTroopNumber}
                     onChange={(e) => setEditTroopNumber(e.target.value)}
                     placeholder="e.g., 399"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
                   />
                 </div>
-
                 <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700">Council (Optional)</label>
-                    <button
-                      type="button"
-                      onClick={() => setEditCouncil('')}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Reset
-                    </button>
-                  </div>
-                  <CouncilAutocomplete
-                    id="admin-edit-council"
-                    value={editCouncil}
-                    onChange={setEditCouncil}
-                    placeholder="Search council or state..."
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Member ID
+                  </label>
+                  <input
+                    type="text"
+                    value={editMemberId}
+                    onChange={(e) => setEditMemberId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Member ID (Optional)</label>
-                  <button
-                    type="button"
-                    onClick={() => setEditMemberId('')}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={editMemberId}
-                  onChange={(e) => setEditMemberId(e.target.value)}
-                  placeholder="Cleared / Not set"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Council</label>
+                <CouncilAutocomplete
+                  id="admin-edit-council"
+                  value={editCouncil}
+                  onChange={setEditCouncil}
+                  placeholder="Search council or state..."
                 />
               </div>
 
@@ -1950,7 +2415,7 @@ useEffect(() => {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Reset All Optional Fields
+                  Reset Optional Fields
                 </button>
 
                 <div className="flex items-center gap-2">
@@ -1966,7 +2431,7 @@ useEffect(() => {
                     disabled={savingUserProfile}
                     className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
-                    {savingUserProfile ? 'Saving...' : 'Save Profile Changes'}
+                    {savingUserProfile ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </div>
@@ -1974,7 +2439,6 @@ useEffect(() => {
           </div>
         </div>
       )}
-
-</div>
+    </div>
   );
 }

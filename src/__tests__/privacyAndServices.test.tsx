@@ -13,6 +13,7 @@ vi.mock('firebase/firestore', () => ({
   doc: (_db: any, ...segments: string[]) => ({ path: segments.join('/') }),
   getDoc: (...args: any[]) => mockGetDoc(...args),
   getDocs: (...args: any[]) => mockGetDocs(...args),
+  limit: vi.fn((n: number) => ({ type: 'limit', n })),
   onSnapshot: vi.fn(() => () => {}),
   query: (colRef: any, ...constraints: any[]) => ({ colRef, constraints }),
   serverTimestamp: () => 'SERVER_TIMESTAMP',

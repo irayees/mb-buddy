@@ -36,6 +36,7 @@ import {
 } from '../utils/requirementLogic';
 import { BadgeArtwork } from '../components/BadgeArtwork';
 import { generateWorkbookPdf } from '../pdf/workbookGenerator';
+import { sanitizeHttpsUrl } from '../utils/urlSanitizer';
 
 function formatSyncTime(ts: unknown): string {
   if (!ts) return '';
@@ -196,18 +197,31 @@ function ReadOnlyLeafView({
       <div className="space-y-2">
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {attachments.map((att) => (
-              <a
-                key={att.id}
-                href={att.downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
-              >
-                <span>{att.filename}</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            ))}
+            {attachments.map((att) => {
+              const safeUrl = sanitizeHttpsUrl(att.downloadUrl);
+              if (!safeUrl) {
+                return (
+                  <span
+                    key={att.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500"
+                  >
+                    {att.filename} (blocked)
+                  </span>
+                );
+              }
+              return (
+                <a
+                  key={att.id}
+                  href={safeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                >
+                  <span>{att.filename}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              );
+            })}
           </div>
         )}
         <div className="rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 whitespace-pre-wrap leading-relaxed border-l-2 border-l-slate-600">

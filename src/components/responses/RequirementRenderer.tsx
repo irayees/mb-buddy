@@ -33,6 +33,7 @@ import {
   resolveSelectedIds,
 } from '../../utils/requirementLogic';
 import { uploadRequirementAttachment } from '../../services/storageService';
+import { sanitizeHttpsUrl } from '../../utils/urlSanitizer';
 
 function AutoResizeTextarea({
   value,
@@ -563,14 +564,20 @@ function AttachmentEditor({
               key={att.id}
               className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
             >
-              <a
-                href={att.downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="truncate font-medium text-emerald-800 hover:underline"
-              >
-                {att.filename}
-              </a>
+              {sanitizeHttpsUrl(att.downloadUrl) ? (
+                <a
+                  href={sanitizeHttpsUrl(att.downloadUrl)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="truncate font-medium text-emerald-800 hover:underline"
+                >
+                  {att.filename}
+                </a>
+              ) : (
+                <span className="truncate font-medium text-slate-500">
+                  {att.filename} (blocked)
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => removeAttachment(att.id)}

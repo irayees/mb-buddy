@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -133,7 +134,7 @@ export async function findScoutByMemberId(memberId: string): Promise<MatchedScou
   const cleanId = memberId.trim();
   if (!cleanId) return null;
 
-  const q = query(collection(db, 'users'), where('memberId', '==', cleanId));
+  const q = query(collection(db, 'users'), where('memberId', '==', cleanId), limit(5));
   const snap = await getDocs(q);
 
   for (const docSnap of snap.docs) {
@@ -399,8 +400,8 @@ export async function requestCounselorFromScout(params: {
 
   const isEmail = cleanIdOrEmail.includes('@');
   const q = isEmail
-    ? query(collection(db, 'users'), where('email', '==', cleanIdOrEmail.toLowerCase()))
-    : query(collection(db, 'users'), where('memberId', '==', cleanIdOrEmail));
+    ? query(collection(db, 'users'), where('email', '==', cleanIdOrEmail.toLowerCase()), limit(5))
+    : query(collection(db, 'users'), where('memberId', '==', cleanIdOrEmail), limit(5));
 
   let matchedCounselor: {
     uid: string;
@@ -585,9 +586,11 @@ export async function addCopiedAdultToConnection(params: {
     throw new Error('This adult is already copied on this Scout’s thread.');
   }
 
+  const callerEmail = (auth.currentUser?.email || '').trim().toLowerCase();
   if (
-    cleanEmail === (params.connection.counselorEmail || '').toLowerCase() ||
-    cleanEmail === (params.connection.scoutEmail || '').toLowerCase()
+    cleanEmail === (params.connection.counselorEmail || '').trim().toLowerCase() ||
+    cleanEmail === (params.connection.scoutEmail || '').trim().toLowerCase() ||
+    (callerEmail && cleanEmail === callerEmail && params.addedByUid === params.connection.counselorUid)
   ) {
     throw new Error('The copied adult must be a separate adult from the Scout and Counselor.');
   }
@@ -596,14 +599,21 @@ export async function addCopiedAdultToConnection(params: {
   let matchedUid: string | undefined;
   try {
     const userQ = query(
-    collection(db, 'users'),
-    where('isHiddenAdmin', '==', false), where('email', '==', cleanEmail));
+      collection(db, 'users'),
+      where('isHiddenAdmin', '==', false),
+      where('email', '==', cleanEmail),
+      limit(5)
+    );
     const userSnap = await getDocs(userQ);
     if (!userSnap.empty) {
       matchedUid = userSnap.docs[0].id;
     }
   } catch {
     // Email-only CC still grants access via coAdultEmails
+  }
+
+  if (matchedUid && (matchedUid === params.connection.counselorUid || matchedUid === params.connection.scoutUid)) {
+    throw new Error('The copied adult must be a separate adult from the Scout and Counselor.');
   }
 
   const newAdult: CoAdultParticipant = {
