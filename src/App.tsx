@@ -41,7 +41,6 @@ function AuthenticatedRoutes() {
 
   return (
     <Routes>
-        <Route path="/admin" element={<AdminDashboardPage embedded />} />
         <Route path="/share/:shareId" element={<SharedWorkbookPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage profile={profile} />} />
@@ -50,6 +49,7 @@ function AuthenticatedRoutes() {
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/resources" element={<ResourcesPage />} />
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
+        <Route path="/admin" element={<AdminDashboardPage embedded />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
