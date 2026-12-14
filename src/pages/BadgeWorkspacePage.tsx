@@ -1,6 +1,6 @@
-import { BadgeCounselorPicker } from '../components/BadgeCounselorPicker';
 import { WorkbookCounselorPanel } from '../components/WorkbookCounselorPanel';
-import { auth } from '../firebase/config';
+import { WorkbookRevisionHistory } from '../components/WorkbookRevisionHistory';
+import { auth, db } from '../firebase/config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -18,14 +18,29 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  History,
   Lock,
+  MessageSquare,
   Play,
   RotateCcw,
   Share2,
   Trash2,
+  UserCheck,
+  UserPlus,
   UserX,
   Video,
 } from 'lucide-react';
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import { BADGE_CATALOG } from '../data/badges';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -48,11 +63,18 @@ import {
   syncSharedWorkbook,
 } from '../services/shareService';
 import {
+  recordWorkbookRevision,
+  subscribeToWorkbookRevisions,
+  summarizeResponseValue,
+} from '../services/revisionService';
+import { requestCounselorFromScout } from '../services/counselorService';
+import {
   BadgeEnrollment,
   RequirementDefinition,
   RequirementResponseDoc,
   ResourceReference,
   StructuredResponseValue,
+  WorkbookRevisionEntry,
 } from '../types/badge';
 import { ScoutProfile } from '../types/user';
 import {
@@ -68,6 +90,16 @@ import { parseResourceLink } from '../utils/urlDisplay';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type ReqFilter = 'all' | 'remaining' | 'completed';
+
+interface ConnectedCounselorOption {
+  id: string;
+  counselorUid: string;
+  counselorName: string;
+  counselorEmail?: string;
+  counselorMemberId?: string;
+  assignedBadgeIds: string[];
+  taughtBadges: string[];
+}
 
 function ResourceBadgeLink({ item }: { item: ResourceReference }) {
   if (!item.url) return null;
@@ -101,6 +133,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const enrollmentId = enrollment?.id;
 
   const [responses, setResponses] = useState<Record<string, RequirementResponseDoc>>({});
+  const [revisions, setRevisions] = useState<WorkbookRevisionEntry[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,8 +146,20 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const debounceRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const latestDraftRef = useRef<{ reqId: string; val: StructuredResponseValue } | null>(null);
+  const responsesRef = useRef<Record<string, RequirementResponseDoc>>({});
+  responsesRef.current = responses;
 
   const [editingCounselor, setEditingCounselor] = useState(false);
+  const [showManualCounselorForm, setShowManualCounselorForm] = useState(false);
+  const [showInlineRequestForm, setShowInlineRequestForm] = useState(false);
+  const [connectedCounselors, setConnectedCounselors] = useState<ConnectedCounselorOption[]>([]);
+  const [assigningConnId, setAssigningConnId] = useState<string | null>(null);
+  const [counselorBannerMsg, setCounselorBannerMsg] = useState<string | null>(null);
+  const [reqCounselorName, setReqCounselorName] = useState('');
+  const [reqCounselorIdentifier, setReqCounselorIdentifier] = useState('');
+  const [reqSubmitting, setReqSubmitting] = useState(false);
+  const [reqError, setReqError] = useState<string | null>(null);
+
   const [cName, setCName] = useState('');
   const [cEmail, setCEmail] = useState('');
   const [cPhone, setCPhone] = useState('');
@@ -128,6 +174,15 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  const scoutDisplayName = useMemo(() => {
+    return (
+      [profile?.firstName, profile?.lastName].filter(Boolean).join(' ').trim() ||
+      user?.displayName ||
+      user?.email ||
+      'Scout'
+    );
+  }, [profile?.firstName, profile?.lastName, user?.displayName, user?.email]);
 
   // 1. Resolve enrollment by badge slug (e.g. "personal-management") or legacy Firestore ID
   useEffect(() => {
@@ -181,17 +236,77 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     };
   }, [user, routeBadgeKey]);
 
-  // 2. Subscribe to responses ONLY after enrollmentId is resolved
+  // 2. Subscribe to responses & revision history ONLY after enrollmentId is resolved
   useEffect(() => {
     if (!user || !enrollmentId) return;
-    const unsub = subscribeToEnrollmentResponses(
+    const unsubResp = subscribeToEnrollmentResponses(
       user.uid,
       enrollmentId,
       (nextMap) => setResponses(nextMap),
       () => setError('Unable to sync saved responses.')
     );
-    return () => unsub();
+    const unsubRev = subscribeToWorkbookRevisions(
+      user.uid,
+      enrollmentId,
+      (entries) => setRevisions(entries),
+      () => {}
+    );
+    return () => {
+      unsubResp();
+      unsubRev();
+    };
   }, [user, enrollmentId]);
+
+  // 2b. Subscribe to active connected Merit Badge Counselors
+  useEffect(() => {
+    if (!user?.uid) return;
+    const q = query(
+      collection(db, 'counselorConnections'),
+      where('scoutUid', '==', user.uid)
+    );
+    const unsub = onSnapshot(
+      q,
+      async (snap) => {
+        const activeDocs = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) }))
+          .filter((c) => c.status === 'active' && c.counselorUid);
+
+        const enriched = await Promise.all(
+          activeDocs.map(async (c) => {
+            let taughtBadges: string[] = [];
+            try {
+              const uSnap = await getDoc(doc(db, 'users', c.counselorUid));
+              if (uSnap.exists()) {
+                const uData = uSnap.data() as any;
+                if (Array.isArray(uData.taughtBadges)) {
+                  taughtBadges = uData.taughtBadges;
+                }
+              }
+            } catch {
+              // Ignore
+            }
+            const assignedSet = new Set<string>([
+              ...(Array.isArray(c.assignedBadgeIds) ? c.assignedBadgeIds : []),
+              ...(Array.isArray(c.badgeIds) ? c.badgeIds : []),
+              ...(typeof c.badgeId === 'string' && c.badgeId ? [c.badgeId] : []),
+            ]);
+            return {
+              id: c.id,
+              counselorUid: c.counselorUid,
+              counselorName: c.counselorName || 'Merit Badge Counselor',
+              counselorEmail: c.counselorEmail || undefined,
+              counselorMemberId: c.counselorMemberId || undefined,
+              assignedBadgeIds: Array.from(assignedSet),
+              taughtBadges,
+            } as ConnectedCounselorOption;
+          })
+        );
+        setConnectedCounselors(enriched);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid]);
 
   // 3. Normalize legacy /badges/<firestoreId> URLs to /badges/<badgeSlug>
   useEffect(() => {
@@ -215,6 +330,21 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const badge = enrollment ? BADGE_CATALOG[enrollment.badgeId] : undefined;
   const version = badge && enrollment ? badge.versions[enrollment.requirementVersion] : undefined;
   const requirements: RequirementDefinition[] = version?.requirements ?? [];
+
+  const linkedConnectedCounselor = useMemo(() => {
+    if (!badge) return null;
+    return connectedCounselors.find((c) => c.assignedBadgeIds.includes(badge.id)) || null;
+  }, [connectedCounselors, badge]);
+
+  const sortedConnectedCounselors = useMemo(() => {
+    if (!badge) return connectedCounselors;
+    return [...connectedCounselors].sort((a, b) => {
+      const aLinked = a.assignedBadgeIds.includes(badge.id) ? 2 : a.taughtBadges.includes(badge.id) ? 1 : 0;
+      const bLinked = b.assignedBadgeIds.includes(badge.id) ? 2 : b.taughtBadges.includes(badge.id) ? 1 : 0;
+      if (aLinked !== bLinked) return bLinked - aLinked;
+      return a.counselorName.localeCompare(b.counselorName);
+    });
+  }, [connectedCounselors, badge]);
 
   const progress = useMemo(
     () => calculateEnrollmentProgress(requirements, responses),
@@ -258,6 +388,13 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       debounceRef.current = null;
     }
     setSaveStatus('saving');
+    const prevData = responsesRef.current[reqId]?.responseData;
+    const prevSummary = summarizeResponseValue(prevData);
+    const nextSummary = summarizeResponseValue(valueToSave);
+    const reqDef = requirements.find((r) => r.id === reqId);
+    const wasComplete = reqDef ? getRequirementState(reqDef, responsesRef.current[reqId]) === 'completed' : false;
+    const isNowComplete = reqDef ? getRequirementCompletionInfo(reqDef, valueToSave).state === 'completed' : false;
+
     try {
       await saveRequirementResponse({
         uid: user.uid,
@@ -265,12 +402,70 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         requirementId: reqId,
         responseData: valueToSave,
       });
+
+      if (prevSummary !== nextSummary || wasComplete !== isNowComplete) {
+        const actionLabel =
+          !wasComplete && isNowComplete
+            ? 'Marked requirement complete'
+            : wasComplete && !isNowComplete
+            ? 'Reopened requirement'
+            : 'Updated response';
+
+        await recordWorkbookRevision({
+          scoutUid: user.uid,
+          enrollmentId,
+          requirementId: reqId,
+          requirementNumber: reqDef?.number || reqId,
+          actorUid: user.uid,
+          actorName: scoutDisplayName,
+          actorRole: 'scout',
+          action: actionLabel,
+          previousValue: prevSummary,
+          newValue: nextSummary,
+          previousResponseData: prevData,
+          newResponseData: valueToSave,
+        }).catch(() => {});
+      }
+
       dirtyRef.current = false;
       latestDraftRef.current = null;
       setSaveStatus('saved');
     } catch {
       setSaveStatus('error');
     }
+  };
+
+  const handleRestoreRevision = async (entry: WorkbookRevisionEntry) => {
+    if (!user || !enrollmentId || !entry.previousResponseData) return;
+    const currentData = responses[entry.requirementId]?.responseData;
+    const currentSummary = summarizeResponseValue(currentData);
+    const restoredSummary = summarizeResponseValue(entry.previousResponseData);
+
+    await saveRequirementResponse({
+      uid: user.uid,
+      enrollmentId,
+      requirementId: entry.requirementId,
+      responseData: entry.previousResponseData,
+    });
+
+    if (activeRequirement?.id === entry.requirementId) {
+      setDraftValue(entry.previousResponseData);
+    }
+
+    await recordWorkbookRevision({
+      scoutUid: user.uid,
+      enrollmentId,
+      requirementId: entry.requirementId,
+      requirementNumber: entry.requirementNumber || entry.requirementId,
+      actorUid: user.uid,
+      actorName: scoutDisplayName,
+      actorRole: 'scout',
+      action: 'Restored earlier revision',
+      previousValue: currentSummary,
+      newValue: restoredSummary,
+      previousResponseData: currentData,
+      newResponseData: entry.previousResponseData,
+    }).catch(() => {});
   };
 
   const handleDraftChange = (nextVal: StructuredResponseValue) => {
@@ -302,6 +497,144 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     await navigateRequirement(targetIdx);
   };
 
+  const handleAssignConnectedCounselor = async (conn: ConnectedCounselorOption) => {
+    if (!user || !enrollmentId || !enrollment || !badge) return;
+    setAssigningConnId(conn.id);
+    setCounselorBannerMsg(null);
+    try {
+      const nextIds = Array.from(new Set([...conn.assignedBadgeIds, badge.id]));
+      const nextNames = nextIds.map((id) => BADGE_CATALOG[id]?.name || id);
+
+      await setDoc(
+        doc(db, 'counselorConnections', conn.id),
+        {
+          assignedBadgeIds: nextIds,
+          assignedBadgeNames: nextNames,
+          badgeIds: nextIds,
+          badgeNames: nextNames,
+          badgeId: badge.id,
+          badgeName: badge.name,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      await setDoc(
+        doc(db, 'users', user.uid, 'badges', badge.id),
+        {
+          badgeId: badge.id,
+          badgeName: badge.name,
+          counselorUid: conn.counselorUid,
+          counselorName: conn.counselorName,
+          counselorConnectionId: conn.id,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      const nextCounselor = {
+        hasCounselor: true,
+        name: conn.counselorName,
+        email: conn.counselorEmail,
+      };
+      await updateEnrollmentCounselor(user.uid, enrollmentId, nextCounselor);
+      setEnrollment({ ...enrollment, counselor: nextCounselor });
+      setCName(conn.counselorName);
+      setCEmail(conn.counselorEmail || '');
+
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: conn.counselorUid,
+        type: 'badge_assigned',
+        title: 'Scout Assigned Merit Badge',
+        message: `${scoutDisplayName} assigned you as their Merit Badge Counselor for ${badge.name}.`,
+        read: false,
+        createdAt: serverTimestamp(),
+      }).catch(() => {});
+
+      setCounselorBannerMsg(`Assigned ${conn.counselorName} to ${badge.name}.`);
+    } catch (err: any) {
+      setCounselorBannerMsg(err?.message || 'Could not assign counselor.');
+    } finally {
+      setAssigningConnId(null);
+    }
+  };
+
+  const handleUnlinkConnectedCounselor = async (conn: ConnectedCounselorOption) => {
+    if (!user || !enrollmentId || !enrollment || !badge) return;
+    setAssigningConnId(conn.id);
+    setCounselorBannerMsg(null);
+    try {
+      const nextIds = conn.assignedBadgeIds.filter((id) => id !== badge.id);
+      const nextNames = nextIds.map((id) => BADGE_CATALOG[id]?.name || id);
+      await setDoc(
+        doc(db, 'counselorConnections', conn.id),
+        {
+          assignedBadgeIds: nextIds,
+          assignedBadgeNames: nextNames,
+          badgeIds: nextIds,
+          badgeNames: nextNames,
+          ...(nextIds[0] ? { badgeId: nextIds[0], badgeName: nextNames[0] } : { badgeId: null, badgeName: null }),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await setDoc(
+        doc(db, 'users', user.uid, 'badges', badge.id),
+        {
+          counselorUid: null,
+          counselorName: null,
+          counselorConnectionId: null,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      const cleared = { hasCounselor: false, name: '' };
+      await updateEnrollmentCounselor(user.uid, enrollmentId, cleared);
+      setEnrollment({ ...enrollment, counselor: cleared });
+      setCName('');
+      setCEmail('');
+      setCPhone('');
+      setCounselorBannerMsg(`Unlinked ${conn.counselorName} from ${badge.name}.`);
+    } finally {
+      setAssigningConnId(null);
+    }
+  };
+
+  const handleInlineRequestCounselor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !badge) return;
+    setReqError(null);
+    setCounselorBannerMsg(null);
+    if (!reqCounselorName.trim() || !reqCounselorIdentifier.trim()) {
+      setReqError('Please enter the Counselor’s Name and Member ID or Email.');
+      return;
+    }
+    setReqSubmitting(true);
+    try {
+      const res = await requestCounselorFromScout({
+        scoutUid: user.uid,
+        scoutName: scoutDisplayName,
+        scoutEmail: user.email || '',
+        scoutMemberId: (profile as any)?.memberId,
+        counselorNameInput: reqCounselorName.trim(),
+        counselorIdentifier: reqCounselorIdentifier.trim(),
+        badgeIds: [badge.id],
+        badgeNames: [badge.name],
+      });
+      setCounselorBannerMsg(
+        `Request sent to ${res.counselorName} for ${badge.name}. They can approve it from their Inbox.`
+      );
+      setReqCounselorName('');
+      setReqCounselorIdentifier('');
+      setShowInlineRequestForm(false);
+    } catch (err: any) {
+      setReqError(err?.message || 'No Merit Badge Counselor matched those details.');
+    } finally {
+      setReqSubmitting(false);
+    }
+  };
+
   const handleSaveCounselor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !enrollmentId || !enrollment) return;
@@ -313,6 +646,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     };
     await updateEnrollmentCounselor(user.uid, enrollmentId, nextCounselor);
     setEnrollment({ ...enrollment, counselor: nextCounselor });
+    setShowManualCounselorForm(false);
     setEditingCounselor(false);
   };
 
@@ -320,12 +654,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
     if (!user || !enrollmentId || !enrollment) return;
     setActionBusy(true);
     try {
-      const cleared = { hasCounselor: false, name: '' };
-      await updateEnrollmentCounselor(user.uid, enrollmentId, cleared);
-      setEnrollment({ ...enrollment, counselor: cleared });
-      setCName('');
-      setCEmail('');
-      setCPhone('');
+      if (linkedConnectedCounselor && badge) {
+        await handleUnlinkConnectedCounselor(linkedConnectedCounselor);
+      } else {
+        const cleared = { hasCounselor: false, name: '' };
+        await updateEnrollmentCounselor(user.uid, enrollmentId, cleared);
+        setEnrollment({ ...enrollment, counselor: cleared });
+        setCName('');
+        setCEmail('');
+        setCPhone('');
+      }
       setEditingCounselor(false);
       setConfirmAction(null);
     } finally {
@@ -454,10 +792,11 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   if (activeRequirement && activeIndex !== null) {
     const completionInfo = getRequirementCompletionInfo(activeRequirement, draftValue);
     const isCurrentComplete = completionInfo.state === 'completed';
+    const counselorReview = responses[activeRequirement.id]?.counselorReview;
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigateRequirement(null)}
@@ -466,7 +805,15 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <ArrowLeft className="h-4 w-4" /> All Requirements
           </button>
 
-          <div className="flex items-center gap-3 text-xs font-medium">
+          <div className="flex items-center gap-2.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <History className="h-3.5 w-3.5 text-emerald-700" />
+              History
+            </button>
             <span
               className={`rounded-full px-2.5 py-0.5 font-semibold ${
                 isCurrentComplete
@@ -501,14 +848,37 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
 
           <div>
-            <h1 className="text-lg font-bold text-slate-900">
-              Requirement {activeRequirement.number}
-            </h1>
-        {badge && <div className="mt-4"><BadgeCounselorPicker badgeId={badge.id} badgeName={badge.name} /></div>}
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold text-slate-900">
+                Requirement {activeRequirement.number}
+              </h1>
+              {counselorReview?.status === 'signed_off' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                  <CheckCircle2 className="h-3 w-3" /> Counselor Signed Off
+                </span>
+              )}
+              {counselorReview?.status === 'needs_revision' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                  <AlertTriangle className="h-3 w-3" /> Needs Revision
+                </span>
+              )}
+            </div>
             <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
               {activeRequirement.officialText}
             </p>
           </div>
+
+          {counselorReview?.notes && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950 space-y-1">
+              <div className="flex items-center gap-1.5 font-bold text-sky-900">
+                <MessageSquare className="h-3.5 w-3.5 text-sky-700" />
+                <span>
+                  Counselor Note{counselorReview.updatedByName ? ` — ${counselorReview.updatedByName}` : ''}
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed">{counselorReview.notes}</p>
+            </div>
+          )}
 
           {activeRequirement.resourceRefs && activeRequirement.resourceRefs.length > 0 && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
@@ -606,12 +976,23 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             </div>
           </div>
         )}
+
+        <WorkbookRevisionHistory
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          revisions={revisions}
+          canRestore
+          onRestore={handleRestoreRevision}
+        />
       </div>
     );
   }
 
   const lastUpdatedStr = formatFirestoreTimestamp(enrollment.updatedAt);
-  const hasAssignedCounselor = Boolean(enrollment.counselor?.hasCounselor && enrollment.counselor.name);
+  const displayedCounselorName =
+    linkedConnectedCounselor?.counselorName ||
+    (enrollment.counselor?.hasCounselor && enrollment.counselor.name ? enrollment.counselor.name : '');
+  const hasAssignedCounselor = Boolean(displayedCounselorName);
 
   const visibleRequirements = requirements
     .map((req, idx) => ({ req, idx, state: getRequirementState(req, responses[req.id]) }))
@@ -623,7 +1004,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
@@ -631,7 +1012,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           <ArrowLeft className="h-4 w-4" /> Home
         </Link>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {badge.pamphletPdfUrl && (
             <a
               href={badge.pamphletPdfUrl}
@@ -642,6 +1023,14 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
               Official Pamphlet (PDF) <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+          >
+            <History className="h-3.5 w-3.5 text-emerald-700" />
+            Revision History{revisions.length > 0 ? ` (${revisions.length})` : ''}
+          </button>
           <button
             type="button"
             onClick={handleOpenShare}
@@ -684,64 +1073,231 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
-          <div className="text-slate-700">
-            <span className="font-semibold">Counselor: </span>
-            {hasAssignedCounselor ? enrollment.counselor.name : 'Not assigned yet'}
-          </div>
-          <div className="flex items-center gap-3">
-            {hasAssignedCounselor && (
+        {/* Counselor Header Bar */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-slate-700">
+              <span className="font-semibold">Counselor:</span>
+              {hasAssignedCounselor ? (
+                <>
+                  <span className="font-bold text-slate-900">{displayedCounselorName}</span>
+                  {linkedConnectedCounselor && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      <CheckCircle2 className="h-3 w-3" /> Connected
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-slate-500">Not assigned yet</span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {hasAssignedCounselor && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction('remove_counselor')}
+                  className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline"
+                >
+                  <UserX className="h-3.5 w-3.5" /> Remove
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setConfirmAction('remove_counselor')}
-                className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline"
+                onClick={() => {
+                  setCounselorBannerMsg(null);
+                  setEditingCounselor((v) => !v);
+                }}
+                className="font-semibold text-emerald-700 hover:underline"
               >
-                <UserX className="h-3.5 w-3.5" /> Remove
+                {editingCounselor ? 'Close' : hasAssignedCounselor ? 'Change Counselor' : 'Add Counselor'}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setEditingCounselor((v) => !v)}
-              className="font-semibold text-emerald-700 hover:underline"
-            >
-              {editingCounselor ? 'Close' : hasAssignedCounselor ? 'Edit' : 'Add Counselor'}
-            </button>
-          </div>
-        </div>
-
-        {editingCounselor && (
-          <form onSubmit={handleSaveCounselor} className="space-y-3 border-t border-slate-100 pt-3">
-            <input
-              type="text"
-              placeholder="Counselor full name"
-              value={cName}
-              onChange={(e) => setCName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                type="email"
-                placeholder="Counselor email (optional)"
-                value={cEmail}
-                onChange={(e) => setCEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="tel"
-                placeholder="Counselor phone (optional)"
-                value={cPhone}
-                onChange={(e) => setCPhone(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
             </div>
-            <button
-              type="submit"
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white"
-            >
-              Save Counselor Info
-            </button>
-          </form>
-        )}
+          </div>
+
+          {counselorBannerMsg && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              {counselorBannerMsg}
+            </div>
+          )}
+
+          {editingCounselor && (
+            <div className="space-y-3 border-t border-slate-200 pt-3">
+              {/* 1. Connected Counselors */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <UserCheck className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Your Connected Merit Badge Counselors</span>
+                </div>
+
+                {sortedConnectedCounselors.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    You don&apos;t have any connected Merit Badge Counselors yet. Send a connection request below or add contact info manually.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {sortedConnectedCounselors.map((conn) => {
+                      const isLinked = conn.assignedBadgeIds.includes(badge.id);
+                      const isRegistered = conn.taughtBadges.includes(badge.id);
+                      const isBusy = assigningConnId === conn.id;
+                      return (
+                        <div
+                          key={conn.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 bg-white ${
+                            isLinked ? 'border-emerald-500 ring-1 ring-emerald-500/30' : 'border-slate-200'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900">
+                                {conn.counselorName}
+                              </span>
+                              {isRegistered && (
+                                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  Registered for {badge.name}
+                                </span>
+                              )}
+                            </div>
+                            {conn.counselorMemberId && (
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Member ID #{conn.counselorMemberId}
+                              </div>
+                            )}
+                          </div>
+                          {isLinked ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleUnlinkConnectedCounselor(conn)}
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 disabled:opacity-50"
+                            >
+                              {isBusy ? 'Updating...' : 'Linked ✓ (Unlink)'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAssignConnectedCounselor(conn)}
+                              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              {isBusy ? 'Assigning...' : 'Assign to This Badge'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Request a New Counselor inline OR manual fallback */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReqError(null);
+                    setShowInlineRequestForm((v) => !v);
+                    setShowManualCounselorForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  {showInlineRequestForm ? 'Hide Request Form' : 'Request a New Counselor'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowManualCounselorForm((v) => !v);
+                    setShowInlineRequestForm(false);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  {showManualCounselorForm ? 'Hide Manual Entry' : 'Enter Contact Info Manually'}
+                </button>
+              </div>
+
+              {showInlineRequestForm && (
+                <form
+                  onSubmit={handleInlineRequestCounselor}
+                  className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-slate-900">
+                    Request a Merit Badge Counselor for {badge.name}
+                  </div>
+                  {reqError && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                      {reqError}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Counselor full name *"
+                      value={reqCounselorName}
+                      onChange={(e) => setReqCounselorName(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Member ID or Email *"
+                      value={reqCounselorIdentifier}
+                      onChange={(e) => setReqCounselorIdentifier(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={reqSubmitting}
+                    className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    {reqSubmitting ? 'Sending Request...' : 'Send Counselor Request'}
+                  </button>
+                </form>
+              )}
+
+              {showManualCounselorForm && (
+                <form
+                  onSubmit={handleSaveCounselor}
+                  className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-slate-900">
+                    Manual Counselor Contact Info (Optional)
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Counselor full name"
+                    value={cName}
+                    onChange={(e) => setCName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="email"
+                      placeholder="Counselor email (optional)"
+                      value={cEmail}
+                      onChange={(e) => setCEmail(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="Counselor phone (optional)"
+                      value={cPhone}
+                      onChange={(e) => setCPhone(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Save Counselor Info
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2 text-slate-700">
@@ -816,39 +1372,60 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       </div>
 
       <div className="space-y-2.5">
-        {visibleRequirements.map(({ req, idx, state }) => (
-          <button
-            key={req.id}
-            type="button"
-            onClick={() => setActiveIndex(idx)}
-            className="w-full text-left rounded-2xl border border-slate-200 bg-white p-4 hover:border-emerald-500 transition flex items-start gap-3.5"
-          >
-            <div className="mt-0.5 shrink-0">
-              {state === 'completed' ? (
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              ) : state === 'in_progress' ? (
-                <CircleDot className="h-5 w-5 text-amber-500" />
-              ) : (
-                <Circle className="h-5 w-5 text-slate-300" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-slate-900">
-                  Requirement {req.number}
-                </span>
-                <span className="text-[11px] font-medium text-slate-500 shrink-0">
-                  {state === 'completed'
-                    ? 'Complete'
-                    : state === 'in_progress'
-                    ? 'In progress'
-                    : 'Not started'}
-                </span>
+        {visibleRequirements.map(({ req, idx, state }) => {
+          const review = responses[req.id]?.counselorReview;
+          return (
+            <button
+              key={req.id}
+              type="button"
+              onClick={() => setActiveIndex(idx)}
+              className="w-full text-left rounded-2xl border border-slate-200 bg-white p-4 hover:border-emerald-500 transition flex items-start gap-3.5"
+            >
+              <div className="mt-0.5 shrink-0">
+                {state === 'completed' ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                ) : state === 'in_progress' ? (
+                  <CircleDot className="h-5 w-5 text-amber-500" />
+                ) : (
+                  <Circle className="h-5 w-5 text-slate-300" />
+                )}
               </div>
-              <p className="mt-1 text-xs text-slate-700 leading-relaxed">{req.officialText}</p>
-            </div>
-          </button>
-        ))}
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Requirement {req.number}
+                    </span>
+                    {review?.status === 'signed_off' && (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        Signed Off
+                      </span>
+                    )}
+                    {review?.status === 'needs_revision' && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        Needs Revision
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                    {state === 'completed'
+                      ? 'Complete'
+                      : state === 'in_progress'
+                      ? 'In progress'
+                      : 'Not started'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-700 leading-relaxed">{req.officialText}</p>
+                {review?.notes && (
+                  <p className="mt-1.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-900">
+                    <span className="font-semibold">Counselor note: </span>
+                    {review.notes}
+                  </p>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
@@ -966,7 +1543,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               {confirmAction === 'remove_counselor' &&
-                'This clears the counselor contact information from this workbook without deleting your saved requirement responses.'}
+                'This removes the counselor assignment from this workbook without deleting your saved requirement responses.'}
               {confirmAction === 'reset_progress' &&
                 `This permanently clears all saved responses, tables, and attachments for ${badge.name}.`}
               {confirmAction === 'delete_badge' &&
@@ -1001,17 +1578,25 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
         </div>
       )}
-    
+
+      <WorkbookRevisionHistory
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        revisions={revisions}
+        canRestore
+        onRestore={handleRestoreRevision}
+      />
+
       {auth.currentUser?.uid && (badge?.id || enrollment?.badgeId) && (
         <WorkbookCounselorPanel
           scoutUid={auth.currentUser.uid}
-          scoutName={[(profile as any)?.firstName, (profile as any)?.lastName].filter(Boolean).join(' ') || auth.currentUser?.displayName || 'Scout'}
+          scoutName={scoutDisplayName}
           scoutEmail={auth.currentUser?.email || (profile as any)?.email}
           scoutMemberId={(profile as any)?.memberId}
           badgeId={String(badge?.id || enrollment?.badgeId)}
           badgeName={String(badge?.name || badge?.id || enrollment?.badgeId)}
         />
       )}
-</div>
+    </div>
   );
 }

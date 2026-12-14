@@ -129,41 +129,40 @@ export async function sendCounselorBadgeRequest(params: {
     throw new Error('Please enter the Merit Badge Counselor’s email address.');
   }
 
-  const usersSnap = await getDocs(collection(db, 'users'));
   const targetName = normalize(counselorName);
-  const targetMemberId = normalize(counselorMemberId);
-  const targetEmail = normalize(counselorEmail);
+  const rawMemberId = (counselorMemberId || '').trim();
+  const rawEmail = (counselorEmail || '').trim().toLowerCase();
 
   let matchedUser: any = null;
-  usersSnap.forEach((docSnap) => {
-    const data = docSnap.data();
-    if (docSnap.id === scoutUid) return;
-    const candidateName = normalize(fullNameFromUser(data));
-    const displayAlt = normalize(data.displayName);
-    const nameMatches =
-      candidateName === targetName ||
-      displayAlt === targetName ||
-      (targetName.length >= 3 && (candidateName.includes(targetName) || targetName.includes(candidateName)));
+  try {
+    const lookupQ =
+      method === 'memberId'
+        ? query(collection(db, 'users'), where('memberId', '==', rawMemberId))
+        : query(collection(db, 'users'), where('email', '==', rawEmail));
+    const usersSnap = await getDocs(lookupQ);
 
-    if (!nameMatches) return;
+    usersSnap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (docSnap.id === scoutUid || data.isHiddenAdmin === true) return;
+      const candidateName = normalize(fullNameFromUser(data));
+      const firstOnly = normalize(data.firstName);
+      const displayAlt = normalize(data.displayName);
+      const nameMatches =
+        candidateName === targetName ||
+        firstOnly === targetName ||
+        displayAlt === targetName ||
+        (targetName.length >= 3 && (candidateName.includes(targetName) || targetName.includes(candidateName)));
 
-    if (method === 'memberId') {
-      if (normalize(data.memberId) === targetMemberId) {
+      if (nameMatches && !matchedUser) {
         matchedUser = { uid: docSnap.id, ...data };
       }
-    } else {
-      if (normalize(data.email) === targetEmail) {
-        matchedUser = { uid: docSnap.id, ...data };
-      }
-    }
-  });
+    });
+  } catch {
+    throw new Error('No Merit Badge Counselor matched those details.');
+  }
 
   if (!matchedUser) {
-    throw new Error(
-      method === 'memberId'
-        ? 'No matching Merit Badge Counselor was found with that Name and Member ID.'
-        : 'No matching Merit Badge Counselor was found with that Name and Email Address.'
-    );
+    throw new Error('No Merit Badge Counselor matched those details.');
   }
 
   // Prevent duplicate pending or accepted requests for the same Scout + Counselor + Merit Badge
@@ -175,12 +174,12 @@ export async function sendCounselorBadgeRequest(params: {
   );
   const existingSnap = await getDocs(existingQ);
   const activeDup = existingSnap.docs.find((d) =>
-    ['pending', 'accepted'].includes(d.data().status)
+    ['pending', 'accepted', 'active'].includes(d.data().status)
   );
   if (activeDup) {
     const st = activeDup.data().status;
     throw new Error(
-      st === 'accepted'
+      st === 'accepted' || st === 'active'
         ? `${fullNameFromUser(matchedUser)} is already linked as your counselor for ${badgeName}.`
         : `A connection request to ${fullNameFromUser(matchedUser)} for ${badgeName} is already pending.`
     );
@@ -202,6 +201,8 @@ export async function sendCounselorBadgeRequest(params: {
     toRole: matchedUser.role || 'counselor',
     badgeId,
     badgeName,
+    badgeIds: [badgeId],
+    badgeNames: [badgeName],
     scoutUid,
     scoutName,
     counselorUid: matchedUser.uid,
@@ -245,15 +246,22 @@ export async function sendParentLinkRequest(params: {
     throw new Error('Please enter your child’s Scouting America Member ID.');
   }
 
-  const usersSnap = await getDocs(collection(db, 'users'));
   let matchedChild: any = null;
-  usersSnap.forEach((docSnap) => {
-    if (docSnap.id === parentUid) return;
-    const data = docSnap.data();
-    if (normalize(data.memberId) === targetMemberId) {
-      matchedChild = { uid: docSnap.id, ...data };
-    }
-  });
+  try {
+    const usersSnap = await getDocs(
+      query(collection(db, 'users'), where('memberId', '==', childMemberId.trim()))
+    );
+    usersSnap.forEach((docSnap) => {
+      if (docSnap.id === parentUid) return;
+      const data = docSnap.data();
+      if (data.isHiddenAdmin === true) return;
+      if (normalize(data.memberId) === targetMemberId) {
+        matchedChild = { uid: docSnap.id, ...data };
+      }
+    });
+  } catch {
+    throw new Error('No Scout account found with that Scouting America Member ID.');
+  }
 
   if (!matchedChild) {
     throw new Error('No Scout account found with that Scouting America Member ID.');

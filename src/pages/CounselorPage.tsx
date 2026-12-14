@@ -21,11 +21,12 @@ const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Clock, FileText, Lock, Mail, Search, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Award, CheckCircle2, Clock, FileText, Lock, Mail, Plus, Search, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, addDoc, collection, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
-import { addCopiedAdultToConnection, CO_ADULT_ROLE_OPTIONS, connectOrRequestScout, fetchScoutProgressDetails, removeConnection, removeCopiedAdultFromConnection, requestCounselorFromScout, respondToConnectionRequest, subscribeUserConnections, type ScoutBadgeProgressSummary } from '../services/counselorService';
+import { addCopiedAdultToConnection, CO_ADULT_ROLE_OPTIONS, connectOrRequestScout, ensureCounselorAccessGrant, fetchScoutProgressDetails, removeConnection, removeCopiedAdultFromConnection, requestAddBadgesToExistingConnection, requestCounselorFromScout, respondToConnectionRequest, subscribeUserConnections, type ScoutBadgeProgressSummary } from '../services/counselorService';
 import type { CounselorConnection, ScoutProfile } from '../types/user';
 
 function getConnectionBadgeIds(conn: any): string[] {
@@ -679,6 +680,7 @@ function ScoutLinkedCounselorsSection({
 
 export function CounselorPage() {
   const { isAdmin: isAdminHook } = useIsAdmin();
+  const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(() => getAuth().currentUser);
   const [profile, setProfile] = useState<Partial<ScoutProfile> | null>(null);
 
@@ -794,6 +796,13 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
   const [savingCoAdult, setSavingCoAdult] = useState(false);
   const [coAdultError, setCoAdultError] = useState<string | null>(null);
 
+  // Add Merit Badges to Existing Scout Connection state
+  const [activeAddBadgesConnId, setActiveAddBadgesConnId] = useState<string | null>(null);
+  const [addBadgeSelectionIds, setAddBadgeSelectionIds] = useState<string[]>([]);
+  const [addBadgeSearch, setAddBadgeSearch] = useState('');
+  const [savingAddBadges, setSavingAddBadges] = useState(false);
+  const [addBadgesFeedback, setAddBadgesFeedback] = useState<{ connId: string; type: 'ok' | 'err'; text: string } | null>(null);
+
   // Scout Progress Modal state
   const [inspectingConnection, setInspectingConnection] = useState<CounselorConnection | null>(null);
   const [loadingProgress, setLoadingProgress] = useState(false);
@@ -820,7 +829,11 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     setDeletingConfirmed(true);
     try {
       if (confirmDeleteModal.type === 'connection') {
-        await removeConnection(confirmDeleteModal.conn.id);
+        await removeConnection(
+          confirmDeleteModal.conn.id,
+          confirmDeleteModal.conn.scoutUid,
+          confirmDeleteModal.conn.counselorUid
+        );
       } else {
         await removeCopiedAdultFromConnection({
           connection: confirmDeleteModal.conn,
@@ -858,6 +871,15 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     [connections, user?.uid]
   );
 
+  // Ensure authorizedCounselors access grant exists for every active Scout connection
+  useEffect(() => {
+    myCounselorConnections.forEach((conn) => {
+      if (conn.status === 'active') {
+        void ensureCounselorAccessGrant(conn);
+      }
+    });
+  }, [myCounselorConnections]);
+
   const sharedOrScoutConnections = useMemo(
     () => connections.filter((c) => c.counselorUid !== user?.uid),
     [connections, user?.uid]
@@ -878,6 +900,44 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     });
   }, [myCounselorConnections, searchQuery]);
 
+  async function handleRequestAdditionalBadges(conn: CounselorConnection) {
+    if (!user?.uid) return;
+    const existing = new Set(getConnectionBadgeIds(conn));
+    const newIds = addBadgeSelectionIds.filter((id) => !existing.has(id));
+    if (newIds.length === 0) {
+      setAddBadgesFeedback({ connId: conn.id, type: 'err', text: 'Select at least one new merit badge to request.' });
+      return;
+    }
+    setSavingAddBadges(true);
+    setAddBadgesFeedback(null);
+    try {
+      const newNames = newIds.map(resolveBadgeNameFromCatalog);
+      await requestAddBadgesToExistingConnection({
+        connectionId: conn.id,
+        counselorUid: user.uid,
+        counselorName,
+        counselorEmail: user.email || '',
+        counselorMemberId: profile?.memberId,
+        scoutUid: conn.scoutUid,
+        scoutMemberId: conn.scoutMemberId,
+        badgeIds: newIds,
+        badgeNames: newNames,
+      });
+      setAddBadgesFeedback({
+        connId: conn.id,
+        type: 'ok',
+        text: `Requested to add ${newNames.join(', ')}. The Scout can approve from their Inbox.`,
+      });
+      setAddBadgeSelectionIds([]);
+      setAddBadgeSearch('');
+      setActiveAddBadgesConnId(null);
+    } catch (err: any) {
+      setAddBadgesFeedback({ connId: conn.id, type: 'err', text: err?.message || 'Unable to send badge request.' });
+    } finally {
+      setSavingAddBadges(false);
+    }
+  }
+
   async function handleAddScout(e: React.FormEvent) {
     e.preventDefault();
     if (!user?.uid) return;
@@ -896,7 +956,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     try {
       const badgeIds = selectedRequestBadgeIds;
       const badgeNames = badgeIds.map(resolveBadgeNameFromCatalog);
-      await connectOrRequestScout({
+      const res = await connectOrRequestScout({
         counselorUid: user.uid,
         counselorName,
         counselorEmail: user.email || '',
@@ -908,9 +968,15 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
         badgeNames,
       });
 
-      setAddSuccess(
-        `Connection request sent for Member ID #${cleanMemberId}. They can approve it from their Inbox.`
-      );
+      if (res.addedToExisting) {
+        setAddSuccess(
+          `Request sent to add ${badgeNames.join(', ')} to your existing connection with Member ID #${cleanMemberId}. They can approve it from their Inbox.`
+        );
+      } else {
+        setAddSuccess(
+          `Connection request sent for Member ID #${cleanMemberId}. They can approve it from their Inbox.`
+        );
+      }
 
       setMemberIdInput('');
       setFirstNameInput('');
@@ -1410,15 +1476,26 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                           return (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-semibold text-slate-500">Merit Badges:</span>
-                              {connBadgeIds.map((bId) => (
-                                <span
-                                  key={bId}
-                                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70"
-                                >
-                                  <Award className="h-3 w-3" />
-                                  {resolveBadgeNameFromCatalog(bId)}
-                                </span>
-                              ))}
+                              {connBadgeIds.map((bId) =>
+                                !isPending ? (
+                                  <Link
+                                    key={bId}
+                                    to={`/counselor/scout/${conn.scoutUid}/badge/${bId}`}
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70 hover:bg-emerald-100 transition"
+                                  >
+                                    <Award className="h-3 w-3" />
+                                    {resolveBadgeNameFromCatalog(bId)}
+                                  </Link>
+                                ) : (
+                                  <span
+                                    key={bId}
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70"
+                                  >
+                                    <Award className="h-3 w-3" />
+                                    {resolveBadgeNameFromCatalog(bId)}
+                                  </span>
+                                )
+                              )}
                             </div>
                           );
                         })()}
@@ -1426,14 +1503,38 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
 
                       <div className="flex flex-wrap items-center gap-2">
                         {!isPending && (
-                          <button
-                            type="button"
-                            onClick={() => openScoutProgressModal(conn)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-                          >
-                            <Award className="h-3.5 w-3.5" />
-                            <span>View Progress</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstLinked = getConnectionBadgeIds(conn)[0];
+                                navigate(
+                                  firstLinked
+                                    ? `/counselor/scout/${conn.scoutUid}/badge/${firstLinked}`
+                                    : `/counselor/scout/${conn.scoutUid}`
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                            >
+                              <Award className="h-3.5 w-3.5" />
+                              <span>View Progress</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddBadgesFeedback(null);
+                                setAddBadgeSelectionIds([]);
+                                setAddBadgeSearch('');
+                                setActiveAddBadgesConnId(
+                                  activeAddBadgesConnId === conn.id ? null : conn.id
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Add Badges</span>
+                            </button>
+                          </>
                         )}
 
                         <button
@@ -1460,6 +1561,109 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                         </button>
                       </div>
                     </div>
+
+                    {addBadgesFeedback?.connId === conn.id && (
+                      <div
+                        className={`mt-3 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                          addBadgesFeedback.type === 'ok'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : 'border-red-200 bg-red-50 text-red-700'
+                        }`}
+                      >
+                        {addBadgesFeedback.text}
+                      </div>
+                    )}
+
+                    {activeAddBadgesConnId === conn.id && !isPending && (() => {
+                      const alreadyLinked = new Set(getConnectionBadgeIds(conn));
+                      const q = addBadgeSearch.trim().toLowerCase();
+                      const candidateBadges = RESOLVED_BADGE_OPTIONS.filter(
+                        (b) => !alreadyLinked.has(b.id) && (!q || b.name.toLowerCase().includes(q))
+                      ).slice(0, 40);
+                      return (
+                        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold text-slate-900">
+                            Request Additional Merit Badge(s) for {conn.scoutName || 'Scout'}
+                          </div>
+                          {counselorTaughtBadgeOptions.filter((b) => !alreadyLinked.has(b.id)).length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {counselorTaughtBadgeOptions
+                                .filter((b) => !alreadyLinked.has(b.id))
+                                .map((b) => {
+                                  const selected = addBadgeSelectionIds.includes(b.id);
+                                  return (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setAddBadgeSelectionIds((prev) =>
+                                          prev.includes(b.id)
+                                            ? prev.filter((id) => id !== b.id)
+                                            : [...prev, b.id]
+                                        )
+                                      }
+                                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                                        selected
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'border border-slate-200 bg-white text-slate-700 hover:border-emerald-400'
+                                      }`}
+                                    >
+                                      {selected ? '✓ ' : '+ '}
+                                      {b.name}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            value={addBadgeSearch}
+                            onChange={(e) => setAddBadgeSearch(e.target.value)}
+                            placeholder="Search all merit badges to add..."
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                          />
+                          <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                            {candidateBadges.map((b) => (
+                              <label
+                                key={b.id}
+                                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={addBadgeSelectionIds.includes(b.id)}
+                                  onChange={() =>
+                                    setAddBadgeSelectionIds((prev) =>
+                                      prev.includes(b.id)
+                                        ? prev.filter((id) => id !== b.id)
+                                        : [...prev, b.id]
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700"
+                                />
+                                <span className="truncate text-slate-800">{b.name}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setActiveAddBadgesConnId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingAddBadges || addBadgeSelectionIds.length === 0}
+                              onClick={() => void handleRequestAdditionalBadges(conn)}
+                              className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              {savingAddBadges ? 'Sending...' : 'Request to Add Badge(s)'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Copied Adults (Two-Deep Roster) */}
                     <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
@@ -1652,7 +1856,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                     ) : (
                       <button
                         type="button"
-                        onClick={() => openScoutProgressModal(conn)}
+                        onClick={() => navigate(`/counselor/scout/${conn.scoutUid}`)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
                       >
                         <FileText className="h-3.5 w-3.5" />

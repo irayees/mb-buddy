@@ -8,6 +8,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -40,17 +41,40 @@ export interface MatchedScoutUser {
   council?: string;
 }
 
+export async function ensureCounselorAccessGrant(conn: {
+  id: string;
+  scoutUid?: string;
+  counselorUid?: string;
+  status?: string;
+}): Promise<void> {
+  if (!conn.id || !conn.scoutUid || !conn.counselorUid || conn.status !== 'active') return;
+  try {
+    await setDoc(
+      doc(db, 'users', conn.scoutUid, 'authorizedCounselors', conn.counselorUid),
+      {
+        active: true,
+        connectionId: conn.id,
+        counselorUid: conn.counselorUid,
+        scoutUid: conn.scoutUid,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking sync
+  }
+}
+
 export async function findScoutByMemberId(memberId: string): Promise<MatchedScoutUser | null> {
   const cleanId = memberId.trim();
   if (!cleanId) return null;
 
-  const q = query(
-    collection(db, 'users'),
-    where('isHiddenAdmin', '==', false), where('memberId', '==', cleanId));
+  const q = query(collection(db, 'users'), where('memberId', '==', cleanId));
   const snap = await getDocs(q);
 
   for (const docSnap of snap.docs) {
-    const data = docSnap.data() as Partial<ScoutProfile> & { email?: string };
+    const data = docSnap.data() as Partial<ScoutProfile> & { email?: string; isHiddenAdmin?: boolean };
+    if (data.isHiddenAdmin === true) continue;
     // Prefer accounts with role === 'scout' or legacy accounts where role is unset
     if (!data.role || data.role === 'scout') {
       return {
@@ -78,7 +102,7 @@ export async function connectOrRequestScout(params: {
   lastName?: string;
   badgeIds?: string[];
   badgeNames?: string[];
-}): Promise<{ status: 'pending'; scoutName: string; connectionId: string }> {
+}): Promise<{ status: 'pending'; scoutName: string; connectionId: string; addedToExisting?: boolean }> {
   const cleanMemberId = params.memberId.trim();
   const enteredFirst = (params.firstName || '').trim();
   const enteredLast = (params.lastName || '').trim();
@@ -129,9 +153,41 @@ export async function connectOrRequestScout(params: {
   );
   const existingSnap = await getDocs(existingQ);
   for (const d of existingSnap.docs) {
-    const st = d.data().status;
+    const existingData = d.data() as any;
+    const st = existingData.status;
     if (st === 'active') {
-      throw new Error('You are already connected with this Scout.');
+      if (cleanBadgeIds.length === 0) {
+        throw new Error(
+          'You are already connected with this Scout. Select one or more additional merit badges to request adding them to this connection.'
+        );
+      }
+      const alreadyLinked = new Set<string>([
+        ...(Array.isArray(existingData.assignedBadgeIds) ? existingData.assignedBadgeIds : []),
+        ...(Array.isArray(existingData.badgeIds) ? existingData.badgeIds : []),
+      ]);
+      const newEntries = cleanBadgeIds
+        .map((id, idx) => ({ id, name: cleanBadgeNames[idx] || resolveBadgeTitle(id) }))
+        .filter((b) => !alreadyLinked.has(b.id));
+      if (newEntries.length === 0) {
+        throw new Error('You are already connected with this Scout for those merit badge(s).');
+      }
+      await requestAddBadgesToExistingConnection({
+        connectionId: d.id,
+        counselorUid: params.counselorUid,
+        counselorName: params.counselorName,
+        counselorEmail: params.counselorEmail,
+        counselorMemberId: params.counselorMemberId,
+        scoutUid: scout.uid,
+        scoutMemberId: cleanMemberId,
+        badgeIds: newEntries.map((b) => b.id),
+        badgeNames: newEntries.map((b) => b.name),
+      });
+      return {
+        status: 'pending',
+        scoutName: '',
+        connectionId: d.id,
+        addedToExisting: true,
+      };
     }
     if (st === 'pending') {
       throw new Error('A connection request is already pending for this Scout.');
@@ -209,6 +265,53 @@ export async function connectOrRequestScout(params: {
   };
 }
 
+export async function requestAddBadgesToExistingConnection(params: {
+  connectionId: string;
+  counselorUid: string;
+  counselorName: string;
+  counselorEmail: string;
+  counselorMemberId?: string;
+  scoutUid: string;
+  scoutMemberId?: string;
+  badgeIds: string[];
+  badgeNames: string[];
+}): Promise<void> {
+  const cleanBadgeIds = Array.from(new Set((params.badgeIds || []).map((b) => b.trim()).filter(Boolean)));
+  const cleanBadgeNames = cleanBadgeIds.map(
+    (id, idx) => (params.badgeNames[idx] || '').trim() || resolveBadgeTitle(id)
+  );
+  if (cleanBadgeIds.length === 0) {
+    throw new Error('Please select at least one merit badge to add.');
+  }
+
+  await addDoc(collection(db, 'connectionRequests'), {
+    type: 'counselor_add_badges',
+    fromUid: params.counselorUid,
+    fromName: params.counselorName || 'Merit Badge Counselor',
+    fromEmail: (params.counselorEmail || '').trim().toLowerCase(),
+    fromMemberId: (params.counselorMemberId || '').trim(),
+    toUid: params.scoutUid,
+    scoutUid: params.scoutUid,
+    scoutMemberId: (params.scoutMemberId || '').trim(),
+    counselorUid: params.counselorUid,
+    counselorName: params.counselorName || 'Merit Badge Counselor',
+    connectionId: params.connectionId,
+    badgeIds: cleanBadgeIds,
+    badgeNames: cleanBadgeNames,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+
+  await addDoc(collection(db, 'notifications'), {
+    recipientUid: params.scoutUid,
+    type: 'connection_request',
+    title: 'Request to Add Merit Badge(s)',
+    message: `${params.counselorName || 'Your Merit Badge Counselor'} requested to add ${cleanBadgeNames.join(', ')} to your existing connection.`,
+    read: false,
+    createdAt: serverTimestamp(),
+  }).catch(() => {});
+}
+
 export async function requestCounselorFromScout(params: {
   scoutUid: string;
   scoutName: string;
@@ -232,18 +335,9 @@ export async function requestCounselorFromScout(params: {
 
   const isEmail = cleanIdOrEmail.includes('@');
   const q = isEmail
-    ? query(
-        collection(db, 'users'),
-        where('isHiddenAdmin', '==', false),
-        where('email', '==', cleanIdOrEmail.toLowerCase())
-      )
-    : query(
-        collection(db, 'users'),
-        where('isHiddenAdmin', '==', false),
-        where('memberId', '==', cleanIdOrEmail)
-      );
+    ? query(collection(db, 'users'), where('email', '==', cleanIdOrEmail.toLowerCase()))
+    : query(collection(db, 'users'), where('memberId', '==', cleanIdOrEmail));
 
-  const snap = await getDocs(q);
   let matchedCounselor: {
     uid: string;
     name: string;
@@ -251,33 +345,37 @@ export async function requestCounselorFromScout(params: {
     memberId: string;
   } | null = null;
 
-  const targetLower = cleanName.toLowerCase();
-  for (const d of snap.docs) {
-    if (d.id === params.scoutUid) continue;
-    const data = d.data() as Partial<ScoutProfile> & { displayName?: string };
-    const fullName =
-      [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
-      (data.displayName || '').trim();
-    const firstOnly = (data.firstName || '').trim();
-    if (
-      fullName.toLowerCase() === targetLower ||
-      firstOnly.toLowerCase() === targetLower ||
-      fullName.toLowerCase().includes(targetLower)
-    ) {
-      matchedCounselor = {
-        uid: d.id,
-        name: fullName || data.email || 'Merit Badge Counselor',
-        email: (data.email || '').trim().toLowerCase(),
-        memberId: (data.memberId || '').trim(),
-      };
-      break;
+  try {
+    const snap = await getDocs(q);
+    const targetLower = cleanName.toLowerCase();
+    for (const d of snap.docs) {
+      if (d.id === params.scoutUid) continue;
+      const data = d.data() as Partial<ScoutProfile> & { displayName?: string; isHiddenAdmin?: boolean };
+      if (data.isHiddenAdmin === true) continue;
+      const fullName =
+        [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
+        (data.displayName || '').trim();
+      const firstOnly = (data.firstName || '').trim();
+      if (
+        fullName.toLowerCase() === targetLower ||
+        firstOnly.toLowerCase() === targetLower ||
+        fullName.toLowerCase().includes(targetLower)
+      ) {
+        matchedCounselor = {
+          uid: d.id,
+          name: fullName || data.email || 'Merit Badge Counselor',
+          email: (data.email || '').trim().toLowerCase(),
+          memberId: (data.memberId || '').trim(),
+        };
+        break;
+      }
     }
+  } catch {
+    throw new Error('No Merit Badge Counselor matched those details.');
   }
 
   if (!matchedCounselor) {
-    throw new Error(
-      'No Merit Badge Counselor account matched that Name and Member ID/Email. Please verify both with your Counselor.'
-    );
+    throw new Error('No Merit Badge Counselor matched those details.');
   }
 
   const existingQ = query(
@@ -383,8 +481,15 @@ export async function respondToConnectionRequest(params: {
   }
 }
 
-export async function removeConnection(connectionId: string) {
+export async function removeConnection(
+  connectionId: string,
+  scoutUid?: string,
+  counselorUid?: string
+) {
   await deleteDoc(doc(db, 'counselorConnections', connectionId));
+  if (scoutUid && counselorUid) {
+    await deleteDoc(doc(db, 'users', scoutUid, 'authorizedCounselors', counselorUid)).catch(() => {});
+  }
 }
 
 export async function addCopiedAdultToConnection(params: {

@@ -148,10 +148,36 @@ export interface StructuredResponseValue {
   selectedOptionIds?: string[];
 }
 
+export type CounselorReviewStatus = 'not_reviewed' | 'needs_revision' | 'signed_off';
+
+export interface CounselorRequirementReview {
+  status: CounselorReviewStatus;
+  notes?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: unknown;
+}
+
 export interface RequirementResponseDoc {
   requirementId: string;
   responseData: StructuredResponseValue;
+  counselorReview?: CounselorRequirementReview;
   updatedAt?: unknown;
+}
+
+export interface WorkbookRevisionEntry {
+  id: string;
+  requirementId: string;
+  requirementNumber?: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: 'scout' | 'counselor';
+  action: string;
+  previousValue: string;
+  newValue: string;
+  previousResponseData?: StructuredResponseValue;
+  newResponseData?: StructuredResponseValue;
+  createdAt?: unknown;
 }
 
 export interface LearningResource {

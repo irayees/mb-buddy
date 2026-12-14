@@ -1,50 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /connectionRequests/{reqId} {
-      allow read, create, update: if request.auth != null;
-    }
-    match /notifications/{notifId} {
-      allow read, create, update: if request.auth != null;
-    }
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
-    }
-
-    match /users/{uid} {
-      allow read, write: if isOwner(uid);
-
-      match /enrollments/{enrollmentId} {
-        allow read, write: if isOwner(uid);
-
-        match /responses/{requirementId} {
-          allow read, write: if isOwner(uid);
-        }
-
-        match /exports/{exportId} {
-          allow read, write: if isOwner(uid);
-        }
-      }
-    }
-
-    match /badgeDefinitions/{document=**} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-
-    match /resources/{resourceId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-  
-    match /sharedWorkbooks/{shareId} {
-      allow read: if resource == null || resource.data.active == true;
-      allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
     }
 
     function isAdmin() {
@@ -62,27 +24,106 @@ service cloud.firestore {
       );
     }
 
-    // Admin oversight of account metadata only (private requirement responses remain blocked)
-    match /users/{userId} {
-      allow get: if request.auth != null && (
-        request.auth.uid == userId ||
-        isAdmin() ||
-        resource.data.isHiddenAdmin == false
+    function isLinkedCounselor(scoutUid) {
+      return isSignedIn() && (
+        (
+          exists(/databases/$(database)/documents/users/$(scoutUid)/authorizedCounselors/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(scoutUid)/authorizedCounselors/$(request.auth.uid)).data.active == true
+        ) ||
+        (
+          exists(/databases/$(database)/documents/counselorConnections/$(request.auth.uid + '_' + scoutUid)) &&
+          get(/databases/$(database)/documents/counselorConnections/$(request.auth.uid + '_' + scoutUid)).data.status == 'active'
+        ) ||
+        (
+          exists(/databases/$(database)/documents/users/$(scoutUid)) &&
+          get(/databases/$(database)/documents/users/$(scoutUid)).data.connectedCounselors is list &&
+          request.auth.uid in get(/databases/$(database)/documents/users/$(scoutUid)).data.connectedCounselors
+        )
       );
-      allow list: if request.auth != null && (
-        isAdmin() ||
-        resource.data.isHiddenAdmin == false
-      );
-      allow create, update: if request.auth != null && (
+    }
+
+    match /connectionRequests/{reqId} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isAdmin() || (isSignedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid));
+    }
+
+    match /notifications/{notifId} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+    }
+
+    match /users/{uid} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && (
         isAdmin() ||
         (
-          request.auth.uid == userId &&
+          request.auth.uid == uid &&
           request.resource.data.role != 'admin' &&
           request.resource.data.isAdmin != true &&
           request.resource.data.isHiddenAdmin != true
         )
       );
       allow delete: if isAdmin();
+
+      // Deterministic Counselor authorization bridge verified against active counselorConnections
+      match /authorizedCounselors/{counselorUid} {
+        allow read: if isOwner(uid) || (isSignedIn() && request.auth.uid == counselorUid) || isAdmin();
+        allow create, update: if isOwner(uid) || isAdmin() || (
+          isSignedIn() &&
+          request.auth.uid == counselorUid &&
+          request.resource.data.connectionId is string &&
+          exists(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)) &&
+          get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.counselorUid == request.auth.uid &&
+          get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.scoutUid == uid &&
+          get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.status == 'active'
+        );
+        allow delete: if isOwner(uid) || (isSignedIn() && request.auth.uid == counselorUid) || isAdmin();
+      }
+
+      // Badge-level counselor linkage metadata
+      match /badges/{badgeId} {
+        allow read: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+        allow write: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+      }
+
+      match /enrollments/{enrollmentId} {
+        allow read: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+        allow create, delete: if isOwner(uid) || isAdmin();
+        allow update: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+
+        match /responses/{requirementId} {
+          allow read: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+          allow create, update: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+          allow delete: if isOwner(uid) || isAdmin();
+        }
+
+        match /revisions/{revisionId} {
+          allow read: if isOwner(uid) || isLinkedCounselor(uid) || isAdmin();
+          allow create: if (isOwner(uid) || isLinkedCounselor(uid) || isAdmin()) &&
+            request.resource.data.actorUid == request.auth.uid;
+          allow update, delete: if isAdmin();
+        }
+
+        match /exports/{exportId} {
+          allow read, write: if isOwner(uid) || isAdmin();
+        }
+      }
+    }
+
+    match /badgeDefinitions/{document=**} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /resources/{resourceId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /sharedWorkbooks/{shareId} {
+      allow read: if resource == null || resource.data.active == true || isAdmin();
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
     }
 
     match /{path=**}/enrollments/{enrollmentId} {
@@ -93,12 +134,8 @@ service cloud.firestore {
       allow get, list, update, delete: if isAdmin();
     }
 
-    match /sharedWorkbooks/{shareId} {
-      allow get, list, update, delete: if isAdmin();
-    }
-
     match /systemConfig/{docId} {
-      allow read: if request.auth != null;
+      allow read: if isSignedIn();
       allow write: if isAdmin();
     }
 
@@ -106,9 +143,9 @@ service cloud.firestore {
       allow get, list, create: if isAdmin();
     }
 
-        // Counselor <-> Scout Connections with Two-Deep Leadership (second adult copied on thread)
+    // Counselor <-> Scout Connections with Two-Deep Leadership (second adult copied on thread)
     match /counselorConnections/{connectionId} {
-      allow read: if request.auth != null && (
+      allow read: if isSignedIn() && (
         isAdmin() ||
         resource.data.scoutUid == request.auth.uid ||
         resource.data.counselorUid == request.auth.uid ||
@@ -116,12 +153,12 @@ service cloud.firestore {
         (resource.data.coAdultEmails is list && request.auth.token.email in resource.data.coAdultEmails)
       );
 
-      allow create: if request.auth != null && (
+      allow create: if isSignedIn() && (
         request.resource.data.counselorUid == request.auth.uid ||
         request.resource.data.scoutUid == request.auth.uid
       );
 
-      allow update: if request.auth != null && (
+      allow update: if isSignedIn() && (
         isAdmin() ||
         resource.data.scoutUid == request.auth.uid ||
         resource.data.counselorUid == request.auth.uid ||
@@ -129,7 +166,7 @@ service cloud.firestore {
         (resource.data.coAdultEmails is list && request.auth.token.email in resource.data.coAdultEmails)
       );
 
-      allow delete: if request.auth != null && (
+      allow delete: if isSignedIn() && (
         isAdmin() ||
         resource.data.scoutUid == request.auth.uid ||
         resource.data.counselorUid == request.auth.uid
@@ -139,7 +176,7 @@ service cloud.firestore {
     // Two-Deep Leadership Requirement Comments & Replies
     // Copied adults can view anytime; Counselors can post once at least one second adult is copied on the thread
     match /requirementComments/{commentId} {
-      allow read: if request.auth != null && (
+      allow read: if isSignedIn() && (
         isAdmin() ||
         resource.data.scoutUid == request.auth.uid ||
         get(/databases/$(database)/documents/counselorConnections/$(resource.data.connectionId)).data.counselorUid == request.auth.uid ||
@@ -153,7 +190,7 @@ service cloud.firestore {
         )
       );
 
-      allow create: if request.auth != null &&
+      allow create: if isSignedIn() &&
         request.resource.data.authorUid == request.auth.uid &&
         exists(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)) &&
         get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.status == 'active' &&
@@ -184,12 +221,11 @@ service cloud.firestore {
 
     // Universal Inbox Notifications (Scouts, Parents, Counselors, Other Adults)
     match /inboxNotifications/{notifId} {
-      allow read, update, delete: if request.auth != null && (
+      allow read, update, delete: if isSignedIn() && (
         isAdmin() ||
         resource.data.recipientUid == request.auth.uid
       );
-      allow create: if request.auth != null;
+      allow create: if isSignedIn();
     }
-
-}
+  }
 }

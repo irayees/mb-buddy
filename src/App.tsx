@@ -1,6 +1,7 @@
 import InboxPage from './pages/InboxPage';
 import { AdminRolePreviewProvider } from './contexts/AdminRolePreviewContext';
 import { CounselorPage } from './pages/CounselorPage';
+import { CounselorWorkbookPage } from './pages/CounselorWorkbookPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { SharedWorkbookPage } from './pages/SharedWorkbookPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -55,6 +56,8 @@ function AuthenticatedRoutes() {
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
         <Route path="/admin" element={<AdminDashboardPage embedded />} />
         <Route path="/counselor" element={<CounselorPage />} />
+        <Route path="/counselor/scout/:scoutUid" element={<CounselorWorkbookPage />} />
+        <Route path="/counselor/scout/:scoutUid/badge/:badgeId" element={<CounselorWorkbookPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

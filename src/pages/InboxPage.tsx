@@ -230,8 +230,21 @@ export function InboxPage() {
           },
           { merge: true }
         );
+
+        // Grant deterministic counselor workbook access on the Scout's account
+        await setDoc(
+          doc(db, 'users', req.fromUid, 'authorizedCounselors', uid),
+          {
+            active: true,
+            connectionId: targetConnId,
+            counselorUid: uid,
+            scoutUid: req.fromUid,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
       } else {
-        // Scout accepting a Counselor-initiated request
+        // Scout accepting a Counselor-initiated request or adding badges to an existing connection
         const targetConnId = req.connectionId || (req.fromUid + '_' + uid);
         const existingSnap = await getDoc(doc(db, 'counselorConnections', targetConnId));
         const existingData = existingSnap.exists() ? (existingSnap.data() as any) : {};
@@ -269,6 +282,19 @@ export function InboxPage() {
           },
           { merge: true }
         );
+
+        // Grant deterministic counselor workbook access on the Scout's account
+        await setDoc(
+          doc(db, 'users', uid, 'authorizedCounselors', req.fromUid),
+          {
+            active: true,
+            connectionId: targetConnId,
+            counselorUid: req.fromUid,
+            scoutUid: uid,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
 
         // Automatically link this Counselor to each requested merit badge on the Scout's profile
         for (const badge of requestedBadges) {
@@ -317,7 +343,7 @@ export function InboxPage() {
         respondedAt: serverTimestamp(),
       });
 
-      if (req.connectionId) {
+      if (req.connectionId && req.type !== 'counselor_add_badges') {
         await deleteDoc(doc(db, 'counselorConnections', req.connectionId)).catch(() => {});
       }
 
@@ -399,6 +425,7 @@ export function InboxPage() {
           <div className="space-y-3">
             {requests.map((req) => {
               const isParent = req.type === 'parent_link';
+              const isAddBadges = req.type === 'counselor_add_badges';
               const isScoutInitiated =
                 req.type === 'scout_counselor_request' || req.type === 'counselor_badge_link';
               const requestedBadges = getRequestedBadges(req);
@@ -416,6 +443,10 @@ export function InboxPage() {
                         {isParent ? (
                           <>
                             <Users className="h-3 w-3" /> Parent / Guardian Request
+                          </>
+                        ) : isAddBadges ? (
+                          <>
+                            <Award className="h-3 w-3" /> Add Merit Badge Request
                           </>
                         ) : isScoutInitiated ? (
                           <>
@@ -439,6 +470,8 @@ export function InboxPage() {
                     <p className="text-xs text-slate-600">
                       {isParent
                         ? 'Wants to link as your Parent / Guardian for Two-Deep oversight.'
+                        : isAddBadges
+                        ? 'Wants to add the merit badge(s) below to your existing Merit Badge Counselor connection.'
                         : isScoutInitiated
                         ? 'Wants to connect with you as their Merit Badge Counselor.'
                         : requestedBadges.length > 0
