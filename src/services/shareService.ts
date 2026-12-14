@@ -13,6 +13,27 @@ import {
 } from '../types/badge';
 import { ScoutProfile } from '../types/user';
 
+
+function cleanFirestoreData<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanFirestoreData(item)) as unknown as T;
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+  ) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = cleanFirestoreData(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 export interface SharedWorkbookDoc {
   shareId: string;
   ownerUid: string;
@@ -97,11 +118,11 @@ export async function enableWorkbookShare(params: {
     updatedAt: serverTimestamp(),
   });
 
-  await setDoc(doc(db, 'sharedWorkbooks', shareId), payload);
-  await updateDoc(getEnrollmentRef(uid, enrollment.id), {
+  await setDoc(doc(db, 'sharedWorkbooks', shareId), cleanFirestoreData(payload));
+  await updateDoc(getEnrollmentRef(uid, enrollment.id), cleanFirestoreData({
     shareId,
     shareEnabled: true,
-  });
+  }));
 
   return shareId;
 }
@@ -131,7 +152,7 @@ export async function syncSharedWorkbook(params: {
     updatedAt: serverTimestamp(),
   });
 
-  await setDoc(doc(db, 'sharedWorkbooks', shareId), payload, { merge: true });
+  await setDoc(doc(db, 'sharedWorkbooks', shareId), cleanFirestoreData(payload), { merge: true });
 }
 
 export async function disableWorkbookShare(params: {
@@ -142,14 +163,13 @@ export async function disableWorkbookShare(params: {
   const { uid, enrollmentId, shareId } = params;
   if (shareId) {
     await setDoc(
-      doc(db, 'sharedWorkbooks', shareId),
-      { active: false, updatedAt: serverTimestamp() },
+      doc(db, 'sharedWorkbooks', shareId), cleanFirestoreData({ active: false, updatedAt: serverTimestamp() }),
       { merge: true }
     );
   }
-  await updateDoc(getEnrollmentRef(uid, enrollmentId), {
+  await updateDoc(getEnrollmentRef(uid, enrollmentId), cleanFirestoreData({
     shareEnabled: false,
-  });
+  }));
 }
 
 export function subscribeToSharedWorkbook(

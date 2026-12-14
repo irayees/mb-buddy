@@ -9,6 +9,27 @@ import {
 import { db } from '../firebase/config';
 import { RequirementResponseDoc, StructuredResponseValue } from '../types/badge';
 
+
+function cleanFirestoreData<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanFirestoreData(item)) as unknown as T;
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+  ) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = cleanFirestoreData(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 export function subscribeToEnrollmentResponses(
   uid: string,
   enrollmentId: string,
@@ -47,16 +68,15 @@ export async function saveRequirementResponse(params: {
   const enrollmentRef = doc(db, 'users', params.uid, 'enrollments', params.enrollmentId);
 
   await setDoc(
-    respRef,
-    {
+    respRef, cleanFirestoreData({
       requirementId: params.requirementId,
       responseData: params.responseData,
       updatedAt: serverTimestamp(),
-    },
+    }),
     { merge: true }
   );
 
-  await updateDoc(enrollmentRef, {
+  await updateDoc(enrollmentRef, cleanFirestoreData({
     updatedAt: serverTimestamp(),
-  });
+  }));
 }

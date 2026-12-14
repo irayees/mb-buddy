@@ -14,6 +14,27 @@ import {
 import { db } from '../firebase/config';
 import { BadgeEnrollment, CounselorInfo } from '../types/badge';
 
+
+function cleanFirestoreData<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanFirestoreData(item)) as unknown as T;
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+  ) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = cleanFirestoreData(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 export async function listUserEnrollments(uid: string): Promise<BadgeEnrollment[]> {
   const colRef = collection(db, 'users', uid, 'enrollments');
   const q = query(colRef, orderBy('updatedAt', 'desc'));
@@ -57,10 +78,10 @@ export async function updateEnrollmentCounselor(
   counselor: CounselorInfo
 ): Promise<void> {
   const ref = doc(db, 'users', uid, 'enrollments', enrollmentId);
-  await updateDoc(ref, {
+  await updateDoc(ref, cleanFirestoreData({
     counselor,
     updatedAt: serverTimestamp(),
-  });
+  }));
 }
 
 export async function updateEnrollmentTargetDate(
@@ -69,10 +90,10 @@ export async function updateEnrollmentTargetDate(
   targetCompletionDate: string | null
 ): Promise<void> {
   const ref = doc(db, 'users', uid, 'enrollments', enrollmentId);
-  await updateDoc(ref, {
+  await updateDoc(ref, cleanFirestoreData({
     targetCompletionDate: targetCompletionDate || null,
     updatedAt: serverTimestamp(),
-  });
+  }));
 }
 
 export async function resetEnrollmentProgress(
@@ -84,10 +105,10 @@ export async function resetEnrollmentProgress(
   await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
 
   const enrollmentRef = doc(db, 'users', uid, 'enrollments', enrollmentId);
-  await updateDoc(enrollmentRef, {
+  await updateDoc(enrollmentRef, cleanFirestoreData({
     status: 'active',
     updatedAt: serverTimestamp(),
-  });
+  }));
 }
 
 export async function deleteEnrollment(uid: string, enrollmentId: string): Promise<void> {
@@ -226,11 +247,11 @@ export async function seedDemoPersonalManagement(uid: string): Promise<string> {
 
   for (const [reqId, responseData] of Object.entries(sampleResponses)) {
     const respRef = doc(db, 'users', uid, 'enrollments', enrollmentId, 'responses', reqId);
-    await setDoc(respRef, {
+    await setDoc(respRef, cleanFirestoreData({
       requirementId: reqId,
       responseData,
       updatedAt: serverTimestamp(),
-    });
+    }));
   }
 
   return enrollmentId;
