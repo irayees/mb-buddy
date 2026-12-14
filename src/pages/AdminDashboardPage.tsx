@@ -255,6 +255,35 @@ if (!isAdmin) return;
     });
   }, [users, enrollments]);
 
+  const [troopSearchQuery, setTroopSearchQuery] = React.useState('');
+  const [selectedCouncilFilter, setSelectedCouncilFilter] = React.useState('ALL');
+
+  const availableCouncils = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const g of troopCouncilSummary) {
+      if (g.council) set.add(g.council);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [troopCouncilSummary]);
+
+  const filteredTroopCouncilSummary = React.useMemo(() => {
+    const q = troopSearchQuery.trim().toLowerCase();
+    return troopCouncilSummary.filter((g) => {
+      if (selectedCouncilFilter !== 'ALL') {
+        if (selectedCouncilFilter === 'NONE' && g.council) return false;
+        if (selectedCouncilFilter !== 'NONE' && g.council !== selectedCouncilFilter) return false;
+      }
+      if (!q) return true;
+      const troopLabel = g.troopNumber ? `troop ${g.troopNumber}` : 'no troop assigned';
+      return (
+        troopLabel.includes(q) ||
+        g.troopNumber.toLowerCase().includes(q) ||
+        g.council.toLowerCase().includes(q) ||
+        g.scoutNames.some((n) => n.toLowerCase().includes(q))
+      );
+    });
+  }, [troopCouncilSummary, troopSearchQuery, selectedCouncilFilter]);
+
   // --- Admin User Profile Editor State ---
   const [editingProfileUser, setEditingProfileUser] = React.useState<any | null>(null);
   const [editFirstName, setEditFirstName] = React.useState('');
@@ -1145,41 +1174,107 @@ useEffect(() => {
             </section>
 
             {/* Unit / Troop Breakdown */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Unit / Troop Activity Summary</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Scouts grouped by troop number matched to their registered Scouting America council.
-                </p>
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Unit / Troop Activity Summary</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Search or browse troops matched to their registered Scouting America council.
+                  </p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                  Showing {filteredTroopCouncilSummary.length} of {troopCouncilSummary.length}{' '}
+                  {troopCouncilSummary.length === 1 ? 'unit' : 'units'}
+                </span>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {troopCouncilSummary.map((group) => (
-                  <div
-                    key={group.key}
-                    className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-semibold text-slate-900">
-                          {group.troopNumber ? `Troop ${group.troopNumber}` : 'No Troop Assigned'}
+
+              {/* Search & Council Filter Toolbar */}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={troopSearchQuery}
+                    onChange={(e) => setTroopSearchQuery(e.target.value)}
+                    placeholder="Search by troop #, council, or scout name..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  />
+                  {troopSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setTroopSearchQuery('')}
+                      aria-label="Clear unit search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={selectedCouncilFilter}
+                  onChange={(e) => setSelectedCouncilFilter(e.target.value)}
+                  aria-label="Filter by council"
+                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 sm:max-w-xs"
+                >
+                  <option value="ALL">All Councils ({troopCouncilSummary.length})</option>
+                  {availableCouncils.map((councilName) => (
+                    <option key={councilName} value={councilName}>
+                      {councilName}
+                    </option>
+                  ))}
+                  <option value="NONE">No Council Set</option>
+                </select>
+              </div>
+
+              {/* Compact Scrollable Unit Directory */}
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                {filteredTroopCouncilSummary.length > 0 ? (
+                  filteredTroopCouncilSummary.map((group) => (
+                    <div
+                      key={group.key}
+                      className="flex flex-col justify-between gap-2 px-4 py-3 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:gap-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {group.troopNumber ? `Troop ${group.troopNumber}` : 'No Troop Assigned'}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                            <MapPin className="h-3 w-3 shrink-0 text-emerald-600" />
+                            <span>{group.council || 'No Council Set'}</span>
+                          </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                          <span>{group.council || 'No Council Set'}</span>
-                        </div>
+                        {group.scoutNames.length > 0 && (
+                          <p className="mt-1 truncate text-xs text-slate-500">
+                            Scouts: {group.scoutNames.join(', ')}
+                          </p>
+                        )}
                       </div>
-                      <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
-                        {group.userCount} {group.userCount === 1 ? 'scout' : 'scouts'} • {group.workbookCount}{' '}
-                        {group.workbookCount === 1 ? 'workbook' : 'workbooks'}
-                      </span>
+
+                      <div className="shrink-0 self-start sm:self-center">
+                        <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+                          {group.userCount} {group.userCount === 1 ? 'scout' : 'scouts'} • {group.workbookCount}{' '}
+                          {group.workbookCount === 1 ? 'workbook' : 'workbooks'}
+                        </span>
+                      </div>
                     </div>
-                    {group.scoutNames.length > 0 && (
-                      <div className="truncate text-[11px] text-slate-500">
-                        Scouts: {group.scoutNames.join(', ')}
-                      </div>
-                    )}
+                  ))
+                ) : (
+                  <div className="px-4 py-6 text-center text-xs text-slate-500">
+                    No troops or councils match your search.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTroopSearchQuery('');
+                        setSelectedCouncilFilter('ALL');
+                      }}
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      Reset filters
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
             </section>
           </div>
