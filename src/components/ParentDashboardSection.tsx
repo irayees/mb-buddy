@@ -70,8 +70,9 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
     setSuccess(null);
 
     const cleanId = scoutMemberId.trim();
-    if (!cleanId) {
-      setError('Please enter your Scout’s Scouting America Member ID.');
+    const cleanFirst = scoutFirstName.trim();
+    if (!cleanId || !cleanFirst) {
+      setError('Both your Scout’s Scouting America Member ID and First Name are required.');
       return;
     }
 
@@ -81,20 +82,21 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
         query(collection(db, 'users'), where('memberId', '==', cleanId))
       );
 
-      if (usersSnap.empty) {
+      const matchedDoc = usersSnap.docs.find((d) => {
+        const data = d.data();
+        const dbFirst = String(data.firstName || '').trim().toLowerCase();
+        return dbFirst === cleanFirst.toLowerCase();
+      });
+
+      if (!matchedDoc) {
         setError(
-          `No Scout account found with Member ID #${cleanId}. Have your Scout add their Member ID on their Profile page first.`
+          'No Scout account matched that Member ID and name. Please verify both with your Scout.'
         );
         setSubmitting(false);
         return;
       }
 
-      const scoutDoc = usersSnap.docs[0];
-      const scoutData = scoutDoc.data();
-      const scoutFullName =
-        [scoutData.firstName, scoutData.lastName].filter(Boolean).join(' ').trim() ||
-        scoutFirstName.trim() ||
-        'Scout';
+      const scoutDoc = matchedDoc;
 
       await addDoc(collection(db, 'connectionRequests'), {
         type: 'parent_link',
@@ -103,7 +105,7 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
         fromEmail: (parentEmail || '').trim().toLowerCase(),
         toUid: scoutDoc.id,
         scoutUid: scoutDoc.id,
-        scoutName: scoutFullName,
+        scoutName: '',
         scoutMemberId: cleanId,
         status: 'pending',
         createdAt: serverTimestamp(),
@@ -118,9 +120,7 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
         createdAt: serverTimestamp(),
       });
 
-      setSuccess(
-        `Link request sent to ${scoutFullName} (Member ID #${cleanId}). Once approved, their merit badge threads will appear here.`
-      );
+      setSuccess('Link request sent for Member ID #' + cleanId + '. Once approved in their Inbox, their merit badge threads will appear here.');
       setScoutMemberId('');
       setScoutFirstName('');
       setShowLinkForm(false);
@@ -187,10 +187,11 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">
-                Scout First Name <span className="font-normal text-slate-400">(optional)</span>
+                Scout First Name *
               </label>
               <input
                 type="text"
+                required
                 value={scoutFirstName}
                 onChange={(e) => setScoutFirstName(e.target.value)}
                 placeholder="e.g., Alex"

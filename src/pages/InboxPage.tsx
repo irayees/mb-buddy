@@ -1,357 +1,423 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { auth } from '../firebase/config';
+import React, { useEffect, useState } from 'react';
 import {
-  ConnectionRequest,
-  InboxNotification,
-  markAllNotificationsRead,
-  markNotificationRead,
-  respondToConnectionRequest,
-  subscribeToUserNotifications,
-  subscribeToUserRequests,
-} from '../lib/connections';
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  Bell,
+  Check,
+  CheckCheck,
+  Inbox as InboxIcon,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth, db } from '../firebase/config';
 
-export const InboxPage: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'requests' ? 'requests' : 'notifications';
-  const [activeTab, setActiveTab] = useState<'notifications' | 'requests'>(initialTab);
-  const [notifFilter, setNotifFilter] = useState<'all' | 'workbook_review' | 'new_comment'>('all');
-  const [notifications, setNotifications] = useState<InboxNotification[]>([]);
-  const [requests, setRequests] = useState<ConnectionRequest[]>([]);
+interface ConnectionRequestDoc {
+  id: string;
+  type?: string;
+  fromUid: string;
+  fromName?: string;
+  fromEmail?: string;
+  fromMemberId?: string;
+  toUid: string;
+  scoutUid?: string;
+  scoutMemberId?: string;
+  connectionId?: string;
+  status: 'pending' | 'active' | 'declined';
+  createdAt?: any;
+}
+
+interface NotificationDoc {
+  id: string;
+  recipientUid: string;
+  type?: string;
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt?: any;
+}
+
+function toMillis(ts: any): number {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  return 0;
+}
+
+export function InboxPage() {
+  const [uid, setUid] = useState<string | null>(auth.currentUser?.uid ?? null);
+  const [userEmail, setUserEmail] = useState<string>(auth.currentUser?.email ?? '');
+  const [requests, setRequests] = useState<ConnectionRequestDoc[]>([]);
+  const [notifications, setNotifications] = useState<NotificationDoc[]>([]);
+  const [loadingReqs, setLoadingReqs] = useState(true);
+  const [loadingNotifs, setLoadingNotifs] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const uid = auth.currentUser?.uid || '';
+  const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!uid) return;
-    const unsubN = subscribeToUserNotifications(uid, setNotifications);
-    const unsubR = subscribeToUserRequests(uid, setRequests);
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUid(u?.uid ?? null);
+      setUserEmail(u?.email ?? '');
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!uid) {
+      setRequests([]);
+      setNotifications([]);
+      setLoadingReqs(false);
+      setLoadingNotifs(false);
+      return;
+    }
+
+    const reqQuery = query(
+      collection(db, 'connectionRequests'),
+      where('toUid', '==', uid)
+    );
+    const unsubReqs = onSnapshot(
+      reqQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) } as ConnectionRequestDoc))
+          .filter((r) => r.status === 'pending')
+          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setRequests(list);
+        setLoadingReqs(false);
+      },
+      () => setLoadingReqs(false)
+    );
+
+    const notifQuery = query(
+      collection(db, 'notifications'),
+      where('recipientUid', '==', uid)
+    );
+    const unsubNotifs = onSnapshot(
+      notifQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) } as NotificationDoc))
+          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setNotifications(list);
+        setLoadingNotifs(false);
+      },
+      () => setLoadingNotifs(false)
+    );
+
     return () => {
-      unsubN();
-      unsubR();
+      unsubReqs();
+      unsubNotifs();
     };
   }, [uid]);
 
-  const switchTab = (tab: 'notifications' | 'requests') => {
-    setActiveTab(tab);
-    setSearchParams({ tab });
-  };
-
-  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
-  const incomingRequests = useMemo(() => requests.filter((r) => r.toUid === uid), [requests, uid]);
-  const outgoingRequests = useMemo(() => requests.filter((r) => r.fromUid === uid), [requests, uid]);
-  const pendingIncomingCount = useMemo(
-    () => incomingRequests.filter((r) => r.status === 'pending').length,
-    [incomingRequests]
-  );
-
-  const filteredNotifications = useMemo(() => {
-    if (notifFilter === 'all') return notifications;
-    return notifications.filter((n) => n.type === notifFilter);
-  }, [notifications, notifFilter]);
-
-  const handleDecision = async (req: ConnectionRequest, decision: 'accepted' | 'declined' | 'cancelled') => {
+  async function handleAcceptRequest(req: ConnectionRequestDoc) {
+    if (!uid) return;
     setBusyId(req.id);
+    setFeedback(null);
+
     try {
-      await respondToConnectionRequest(req, decision);
+      const meSnap = await getDoc(doc(db, 'users', uid));
+      const meData = meSnap.exists() ? (meSnap.data() as any) : {};
+      const myFullName =
+        [meData.firstName, meData.lastName].filter(Boolean).join(' ').trim() ||
+        userEmail ||
+        'Scout';
+      const myMemberId = String(meData.memberId || req.scoutMemberId || '').trim();
+
+      await updateDoc(doc(db, 'connectionRequests', req.id), {
+        status: 'active',
+        respondedAt: serverTimestamp(),
+      });
+
+      if (req.type === 'parent_link') {
+        const parentEmail = (req.fromEmail || '').trim().toLowerCase();
+        const connId = 'parent_' + req.fromUid + '_' + uid;
+        await setDoc(
+          doc(db, 'counselorConnections', connId),
+          {
+            type: 'parent_link',
+            parentUid: req.fromUid,
+            parentName: req.fromName || parentEmail || 'Parent / Guardian',
+            parentEmail,
+            coAdultEmails: parentEmail ? [parentEmail] : [],
+            scoutUid: uid,
+            scoutName: myFullName,
+            scoutMemberId: myMemberId,
+            status: 'active',
+            updatedAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } else {
+        const targetConnId = req.connectionId || (req.fromUid + '_' + uid);
+        await setDoc(
+          doc(db, 'counselorConnections', targetConnId),
+          {
+            counselorUid: req.fromUid,
+            counselorName: req.fromName || req.fromEmail || 'Merit Badge Counselor',
+            counselorEmail: (req.fromEmail || '').trim().toLowerCase(),
+            counselorMemberId: req.fromMemberId || '',
+            scoutUid: uid,
+            scoutName: myFullName,
+            scoutMemberId: myMemberId,
+            status: 'active',
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: req.fromUid,
+        type: 'connection_accepted',
+        title: 'Connection Request Accepted',
+        message: myFullName + ' accepted your connection request.',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      setFeedback('Accepted request from ' + (req.fromName || 'member') + '.');
+    } catch (err: any) {
+      setFeedback(err?.message || 'Could not accept connection request.');
     } finally {
       setBusyId(null);
     }
-  };
+  }
 
-  const renderRequestTypeBadge = (req: ConnectionRequest) => {
-    if (req.type === 'counselor_badge_link') {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-200">
-          Merit Badge Counselor • {req.badgeName || req.badgeId || 'Merit Badge'}
-        </span>
-      );
+  async function handleDeclineRequest(req: ConnectionRequestDoc) {
+    if (!uid) return;
+    setBusyId(req.id);
+    setFeedback(null);
+
+    try {
+      await updateDoc(doc(db, 'connectionRequests', req.id), {
+        status: 'declined',
+        respondedAt: serverTimestamp(),
+      });
+
+      if (req.connectionId) {
+        await deleteDoc(doc(db, 'counselorConnections', req.connectionId)).catch(() => {});
+      }
+
+      setFeedback('Connection request declined.');
+    } catch (err: any) {
+      setFeedback(err?.message || 'Could not decline connection request.');
+    } finally {
+      setBusyId(null);
     }
-    if (req.type === 'parent_child_link') {
-      return (
-        <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800 border border-blue-200">
-          Parent / Guardian Link
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 border border-indigo-200">
-        Unit Leader Link
-      </span>
-    );
-  };
+  }
+
+  async function handleMarkRead(notif: NotificationDoc) {
+    if (notif.read) return;
+    await updateDoc(doc(db, 'notifications', notif.id), { read: true }).catch(() => {});
+  }
+
+  async function handleMarkAllRead() {
+    const unread = notifications.filter((n) => !n.read);
+    if (unread.length === 0) return;
+    const batch = writeBatch(db);
+    unread.forEach((n) => {
+      batch.update(doc(db, 'notifications', n.id), { read: true });
+    });
+    await batch.commit().catch(() => {});
+  }
+
+  const unreadNotifsCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Inbox</h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Track workbooks submitted for review, new thread comments, and incoming or outgoing connection requests.
-            </p>
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <InboxIcon className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Inbox &amp; Notifications</h1>
+              <p className="text-xs text-slate-500">
+                Approve Counselor or Parent/Guardian link requests and review Two-Deep updates.
+              </p>
+            </div>
           </div>
-          {activeTab === 'notifications' && unreadCount > 0 && (
+
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-800">
+              {requests.length} Pending {requests.length === 1 ? 'Request' : 'Requests'}
+            </span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
+              {unreadNotifsCount} Unread
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {feedback}
+        </div>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+        <div className="flex items-center gap-2">
+          <UserCheck className="h-4 w-4 text-emerald-700" />
+          <h2 className="text-base font-bold text-slate-900">
+            Connection Requests ({requests.length})
+          </h2>
+        </div>
+
+        {loadingReqs ? (
+          <div className="rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            Loading requests...
+          </div>
+        ) : requests.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
+            No pending connection requests right now.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {requests.map((req) => {
+              const isParent = req.type === 'parent_link';
+              return (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        {req.fromName || req.fromEmail || 'Member'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        {isParent ? (
+                          <>
+                            <Users className="h-3 w-3" /> Parent / Guardian Request
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="h-3 w-3" /> Merit Badge Counselor Request
+                          </>
+                        )}
+                      </span>
+                      {req.fromMemberId && (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                          Member ID #{req.fromMemberId}
+                        </span>
+                      )}
+                    </div>
+                    {req.fromEmail && (
+                      <p className="text-xs text-slate-500">{req.fromEmail}</p>
+                    )}
+                    <p className="text-xs text-slate-600">
+                      {isParent
+                        ? 'Wants to link as your Parent / Guardian for Two-Deep oversight.'
+                        : 'Wants to connect as a Merit Badge Counselor. Once accepted, you can assign them to any merit badge you have started.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === req.id}
+                      onClick={() => void handleDeclineRequest(req)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Decline</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === req.id}
+                      onClick={() => void handleAcceptRequest(req)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{busyId === req.id ? 'Approving...' : 'Accept'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-emerald-700" />
+            <h2 className="text-base font-bold text-slate-900">Notifications</h2>
+          </div>
+          {unreadNotifsCount > 0 && (
             <button
               type="button"
-              onClick={() => markAllNotificationsRead(notifications)}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => void handleMarkAllRead()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Mark all as read ({unreadCount})
+              <CheckCheck className="h-3.5 w-3.5" />
+              <span>Mark all read</span>
             </button>
           )}
         </div>
 
-        {/* Main Inbox Tabs */}
-        <div className="mt-5 flex gap-2 border-b border-slate-200">
-          <button
-            type="button"
-            onClick={() => switchTab('notifications')}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === 'notifications'
-                ? 'border-emerald-700 text-emerald-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Notifications
-            {unreadCount > 0 && (
-              <span className="rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">
-                {unreadCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => switchTab('requests')}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === 'requests'
-                ? 'border-emerald-700 text-emerald-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Requests
-            {pendingIncomingCount > 0 && (
-              <span className="rounded-full bg-amber-600 px-2 py-0.5 text-xs font-bold text-white">
-                {pendingIncomingCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {activeTab === 'notifications' ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { id: 'all', label: 'All Notifications' },
-              { id: 'workbook_review', label: 'Workbooks to Review' },
-              { id: 'new_comment', label: 'New Comments' },
-            ].map((pill) => (
+        {loadingNotifs ? (
+          <div className="rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            Loading notifications...
+          </div>
+        ) : notifications.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
+            No notifications yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {notifications.map((notif) => (
               <button
-                key={pill.id}
+                key={notif.id}
                 type="button"
-                onClick={() => setNotifFilter(pill.id as any)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  notifFilter === pill.id
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                onClick={() => void handleMarkRead(notif)}
+                className={
+                  'flex w-full items-start justify-between gap-3 p-4 text-left transition ' +
+                  (notif.read ? 'bg-white hover:bg-slate-50/60' : 'bg-emerald-50/40 hover:bg-emerald-50/70')
+                }
               >
-                {pill.label}
+                <div>
+                  <div className="flex items-center gap-2">
+                    {!notif.read && (
+                      <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                    )}
+                    <span className="text-sm font-semibold text-slate-900">
+                      {notif.title}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{notif.message}</p>
+                </div>
+                {!notif.read && (
+                  <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    New
+                  </span>
+                )}
               </button>
             ))}
           </div>
-
-          {filteredNotifications.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-              No notifications in this category yet.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredNotifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={`rounded-2xl border p-4 transition ${
-                    n.read
-                      ? 'border-slate-200 bg-white'
-                      : 'border-emerald-200 bg-emerald-50/40 shadow-2xs'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            n.type === 'workbook_review'
-                              ? 'bg-amber-100 text-amber-900'
-                              : n.type === 'new_comment'
-                              ? 'bg-blue-100 text-blue-900'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {n.type === 'workbook_review'
-                            ? 'Workbook to Review'
-                            : n.type === 'new_comment'
-                            ? 'New Comment'
-                            : 'Update'}
-                        </span>
-                        {n.badgeName && (
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
-                            {n.badgeName}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-semibold text-slate-900">{n.title}</h3>
-                      <p className="text-sm text-slate-600">{n.message}</p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {n.link && (
-                        <Link
-                          to={n.link}
-                          onClick={() => !n.read && markNotificationRead(n.id)}
-                          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                        >
-                          Open
-                        </Link>
-                      )}
-                      {!n.read && (
-                        <button
-                          type="button"
-                          onClick={() => markNotificationRead(n.id)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          Mark read
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* Incoming Requests */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Incoming Connection Requests ({incomingRequests.length})
-            </h2>
-            {incomingRequests.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-500">No incoming connection requests.</p>
-            ) : (
-              <div className="mt-4 divide-y divide-slate-100">
-                {incomingRequests.map((req) => (
-                  <div key={req.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
-                    <div className="space-y-1">
-                      {renderRequestTypeBadge(req)}
-                      <p className="text-sm font-semibold text-slate-900">
-                        From: {req.fromName}{' '}
-                        {req.fromMemberId && (
-                          <span className="font-normal text-slate-500">(ID: {req.fromMemberId})</span>
-                        )}
-                      </p>
-                      {req.badgeName && (
-                        <p className="text-xs text-slate-600">
-                          Merit Badge: <span className="font-semibold text-slate-800">{req.badgeName}</span>
-                        </p>
-                      )}
-                    </div>
-
-                    {req.status === 'pending' ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={busyId === req.id}
-                          onClick={() => handleDecision(req, 'accepted')}
-                          className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                        >
-                          Accept
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === req.id}
-                          onClick={() => handleDecision(req, 'declined')}
-                          className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    ) : (
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                          req.status === 'accepted'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {req.status}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Outgoing Requests */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Outgoing Connection Requests ({outgoingRequests.length})
-            </h2>
-            {outgoingRequests.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-500">No outgoing connection requests.</p>
-            ) : (
-              <div className="mt-4 divide-y divide-slate-100">
-                {outgoingRequests.map((req) => (
-                  <div key={req.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
-                    <div className="space-y-1">
-                      {renderRequestTypeBadge(req)}
-                      <p className="text-sm font-semibold text-slate-900">
-                        To: {req.toName}{' '}
-                        {req.toMemberId && (
-                          <span className="font-normal text-slate-500">(ID: {req.toMemberId})</span>
-                        )}
-                      </p>
-                      {req.badgeName && (
-                        <p className="text-xs text-slate-600">
-                          Merit Badge: <span className="font-semibold text-slate-800">{req.badgeName}</span>
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                          req.status === 'accepted'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : req.status === 'pending'
-                            ? 'bg-amber-50 text-amber-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {req.status}
-                      </span>
-                      {req.status === 'pending' && (
-                        <button
-                          type="button"
-                          disabled={busyId === req.id}
-                          onClick={() => handleDecision(req, 'cancelled')}
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+        )}
+      </section>
     </div>
   );
-};
+}
+
 export default InboxPage;

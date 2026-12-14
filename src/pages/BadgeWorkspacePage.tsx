@@ -1,3 +1,4 @@
+import { BadgeCounselorPicker } from '../components/BadgeCounselorPicker';
 import { WorkbookCounselorPanel } from '../components/WorkbookCounselorPanel';
 import { auth } from '../firebase/config';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -503,6 +504,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <h1 className="text-lg font-bold text-slate-900">
               Requirement {activeRequirement.number}
             </h1>
+        {badge && <div className="mt-4"><BadgeCounselorPicker badgeId={badge.id} badgeName={badge.name} /></div>}
             <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
               {activeRequirement.officialText}
             </p>

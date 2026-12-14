@@ -1,12 +1,13 @@
+import { auth } from '../firebase/config';
 import { useAdminRolePreview, type PreviewRole } from '../contexts/AdminRolePreviewContext';
 import { useEffect, useState } from 'react';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { PlatformNoticeBanner } from '../components/PlatformNoticeBanner';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, BookOpen, Compass, User, ShieldCheck, UserCheck } from 'lucide-react';
+import { Home, BookOpen, Compass, User, ShieldCheck, UserCheck, Inbox } from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -20,6 +21,41 @@ export function AppShell() {
   const { previewRole, setPreviewRole } = useAdminRolePreview();
   const [currentUid, setCurrentUid] = useState<string | null>(() => getAuth().currentUser?.uid ?? null);
   const [profile, setProfile] = useState<any>(null);
+  const [pendingReqCount, setPendingReqCount] = useState(0);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const inboxUnreadCount = pendingReqCount + unreadNotifCount;
+
+  useEffect(() => {
+    const activeUid = profile?.uid || auth.currentUser?.uid;
+    if (!activeUid) {
+      setPendingReqCount(0);
+      setUnreadNotifCount(0);
+      return;
+    }
+
+    const unsubReqs = onSnapshot(
+      query(collection(db, 'connectionRequests'), where('toUid', '==', activeUid)),
+      (snap) => {
+        const count = snap.docs.filter((d) => d.data()?.status === 'pending').length;
+        setPendingReqCount(count);
+      },
+      () => {}
+    );
+
+    const unsubNotifs = onSnapshot(
+      query(collection(db, 'notifications'), where('recipientUid', '==', activeUid)),
+      (snap) => {
+        const count = snap.docs.filter((d) => d.data()?.read === false).length;
+        setUnreadNotifCount(count);
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubReqs();
+      unsubNotifs();
+    };
+  }, [profile?.uid]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(getAuth(), (u) => {

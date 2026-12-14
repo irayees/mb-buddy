@@ -13,10 +13,7 @@ const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
     : [];
   return arr
     .map((b: any) => ({
-      id: String(b.id || b.slug || b.name || ''),
-      name: String(b.name || b.title || b.id || ''),
-      eagleRequired: Boolean(b.eagleRequired || b.isEagleRequired),
-    }))
+      id: String(b.id || b.slug || b.name || ''), name: String(b.name || b.title || b.id || ''), eagleRequired: Boolean(b.eagleRequired || b.isEagleRequired), }))
     .filter((b: BadgeOption) => b.id && b.name)
     .sort((a: BadgeOption, b: BadgeOption) => a.name.localeCompare(b.name));
 })();
@@ -24,37 +21,264 @@ const RESOLVED_BADGE_OPTIONS: BadgeOption[] = (() => {
 import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Award,
-  CheckCircle2,
-  Clock,
-  FileText,
-  Lock,
-  Mail,
-  Search,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-  UserCheck,
-  UserPlus,
-  Users,
-  X,
-} from 'lucide-react';
+import { Award, CheckCircle2, Clock, FileText, Lock, Mail, Search, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, addDoc, collection, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
-import {
-  addCopiedAdultToConnection,
-  CO_ADULT_ROLE_OPTIONS,
-  connectOrRequestScout,
-  fetchScoutProgressDetails,
-  removeConnection,
-  removeCopiedAdultFromConnection,
-  respondToConnectionRequest,
-  subscribeUserConnections,
-  type ScoutBadgeProgressSummary,
-} from '../services/counselorService';
+import { addCopiedAdultToConnection, CO_ADULT_ROLE_OPTIONS, connectOrRequestScout, fetchScoutProgressDetails, removeConnection, removeCopiedAdultFromConnection, respondToConnectionRequest, subscribeUserConnections, type ScoutBadgeProgressSummary } from '../services/counselorService';
 import type { CounselorConnection, ScoutProfile } from '../types/user';
+
+function ScoutLinkedCounselorsSection({
+  scoutUid,
+  scoutName,
+}: {
+  scoutUid: string;
+  scoutName: string;
+}) {
+  const [activeConnections, setActiveConnections] = useState<any[]>([]);
+  const [startedBadges, setStartedBadges] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedCounselorByBadge, setSelectedCounselorByBadge] = useState<Record<string, string>>({});
+  const [savingBadgeId, setSavingBadgeId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!scoutUid) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'counselorConnections'), where('scoutUid', '==', scoutUid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) }))
+          .filter((c) => c.status === 'active' && c.counselorUid);
+        setActiveConnections(list);
+      }
+    );
+    return () => unsub();
+  }, [scoutUid]);
+
+  useEffect(() => {
+    if (!scoutUid) return;
+    const unsubSub = onSnapshot(
+      collection(db, 'users', scoutUid, 'badges'),
+      (snap) => {
+        if (!snap.empty) {
+          const items = snap.docs.map((d) => {
+            const data = d.data() as any;
+            const catalogMatch = RESOLVED_BADGE_OPTIONS.find((b) => b.id === d.id);
+            return {
+              id: d.id,
+              name: data.badgeName || data.name || catalogMatch?.name || d.id,
+            };
+          });
+          setStartedBadges(items);
+        }
+      },
+      () => {}
+    );
+
+    const unsubRoot = onSnapshot(
+      query(collection(db, 'userBadgeProgress'), where('uid', '==', scoutUid)),
+      (snap) => {
+        if (!snap.empty) {
+          const items = snap.docs.map((d) => {
+            const data = d.data() as any;
+            const bId = data.badgeId || d.id;
+            const catalogMatch = RESOLVED_BADGE_OPTIONS.find((b) => b.id === bId);
+            return {
+              id: bId,
+              name: data.badgeName || data.name || catalogMatch?.name || bId,
+            };
+          });
+          setStartedBadges((prev) => (prev.length > 0 ? prev : items));
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubSub();
+      unsubRoot();
+    };
+  }, [scoutUid]);
+
+  async function handleAssignCounselor(badge: { id: string; name: string }) {
+    const connId = selectedCounselorByBadge[badge.id];
+    const conn = activeConnections.find((c) => c.id === connId);
+    if (!conn) return;
+
+    setSavingBadgeId(badge.id);
+    setStatusMsg(null);
+    try {
+      const existingIds: string[] = Array.isArray(conn.assignedBadgeIds)
+        ? conn.assignedBadgeIds
+        : [];
+      const updatedIds = Array.from(new Set([...existingIds, badge.id]));
+
+      await setDoc(
+        doc(db, 'counselorConnections', conn.id),
+        {
+          assignedBadgeIds: updatedIds,
+          badgeId: badge.id,
+          badgeName: badge.name,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      await setDoc(
+        doc(db, 'users', scoutUid, 'badges', badge.id),
+        {
+          badgeId: badge.id,
+          badgeName: badge.name,
+          counselorUid: conn.counselorUid,
+          counselorName: conn.counselorName || 'Merit Badge Counselor',
+          counselorConnectionId: conn.id,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: conn.counselorUid,
+        type: 'badge_assigned',
+        title: 'Scout Assigned Merit Badge',
+        message: (scoutName || 'A Scout') + ' added you as their Merit Badge Counselor for ' + badge.name + '.',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      setStatusMsg('Added ' + (conn.counselorName || 'Counselor') + ' to ' + badge.name + '.');
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Unable to assign counselor to badge.');
+    } finally {
+      setSavingBadgeId(null);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-5">
+      <div>
+        <h2 className="text-base font-bold text-slate-900">My Linked Merit Badge Counselors</h2>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Once you accept a Counselor&apos;s request in your Inbox, assign them to any merit badge you have started.
+        </p>
+      </div>
+
+      {statusMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {statusMsg}
+        </div>
+      )}
+
+      {activeConnections.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-6 text-center space-y-2">
+          <p className="text-sm font-semibold text-slate-800">No linked Counselors yet</p>
+          <p className="text-xs text-slate-500">
+            Share your Scouting America Member ID and name with your Counselor, then approve their request in your Inbox.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {activeConnections.map((c) => (
+              <div key={c.id} className="rounded-xl border border-slate-200 p-4">
+                <div className="text-sm font-bold text-slate-900">
+                  {c.counselorName || 'Merit Badge Counselor'}
+                </div>
+                {c.counselorMemberId && (
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    Member ID #{c.counselorMemberId}
+                  </div>
+                )}
+                {Array.isArray(c.assignedBadgeIds) && c.assignedBadgeIds.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {c.assignedBadgeIds.map((bId: string) => {
+                      const bName =
+                        RESOLVED_BADGE_OPTIONS.find((b) => b.id === bId)?.name || bId;
+                      return (
+                        <span
+                          key={bId}
+                          className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
+                        >
+                          {bName}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              Assign a Counselor to a Started Merit Badge
+            </h3>
+            {startedBadges.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Start any merit badge workbook first, then return here or open the badge workbook to link your Counselor.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {startedBadges.map((badge) => {
+                  const currentConn = activeConnections.find(
+                    (c) =>
+                      Array.isArray(c.assignedBadgeIds) &&
+                      c.assignedBadgeIds.includes(badge.id)
+                  );
+                  return (
+                    <div
+                      key={badge.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5"
+                    >
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900">{badge.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {currentConn
+                            ? ('Linked Counselor: ' + currentConn.counselorName)
+                            : 'No Counselor assigned yet'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={selectedCounselorByBadge[badge.id] || currentConn?.id || ''}
+                          onChange={(e) =>
+                            setSelectedCounselorByBadge((prev) => ({
+                              ...prev,
+                              [badge.id]: e.target.value,
+                            }))
+                          }
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-emerald-600 focus:outline-none"
+                        >
+                          <option value="">Select linked counselor...</option>
+                          {activeConnections.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.counselorName || c.counselorEmail || 'Counselor'}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={
+                            savingBadgeId === badge.id ||
+                            !(selectedCounselorByBadge[badge.id] || currentConn?.id)
+                          }
+                          onClick={() => void handleAssignCounselor(badge)}
+                          className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {savingBadgeId === badge.id ? 'Saving...' : 'Add to Badge'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function CounselorPage() {
   const { isAdmin: isAdminHook } = useIsAdmin();
@@ -355,6 +579,11 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
         )}
       </div>
 
+      {/* Scout Section */}
+      {effectivePageRole === 'scout' && user?.uid && (
+        <ScoutLinkedCounselorsSection scoutUid={user.uid} scoutName={counselorName} />
+      )}
+
       {/* Parent / Guardian Section */}
       {effectivePageRole === 'parent' && user?.uid && (
         <ParentDashboardSection
@@ -473,20 +702,20 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Scout First Name <span className="font-normal text-slate-400">(for instant match)</span>
+                  Scout First Name <span className="font-normal text-slate-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={firstNameInput}
                   onChange={(e) => setFirstNameInput(e.target.value)}
-                  placeholder="Optional for request"
+                  placeholder="Required"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Scout Last Name <span className="font-normal text-slate-400">(unless none set)</span>
+                  Scout Last Name <span className="font-normal text-slate-400">(required if set on profile)</span>
                 </label>
                 <input
                   type="text"
@@ -575,7 +804,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{conn.scoutName}</h3>
+                          <h3 className="text-base font-bold text-slate-900">{conn.status === 'active' && conn.scoutName ? conn.scoutName : ('Member ID #' + conn.scoutMemberId)}</h3>
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
                             ID #{conn.scoutMemberId}
                           </span>
@@ -791,7 +1020,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                       <span className="text-base font-bold text-slate-900">
                         {isScoutHere
                           ? `Counselor: ${conn.counselorName}`
-                          : `Scout: ${conn.scoutName} • Counselor: ${conn.counselorName}`}
+                          : `Scout: ${conn.status === 'active' && conn.scoutName ? conn.scoutName : ('Member ID #' + conn.scoutMemberId)} • Counselor: ${conn.counselorName}`}
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
