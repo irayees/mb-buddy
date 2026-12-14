@@ -193,7 +193,8 @@ export function InboxPage() {
         );
       } else if (req.type === 'scout_counselor_request' || req.type === 'counselor_badge_link') {
         // Counselor accepting a Scout-initiated request
-        const targetConnId = req.connectionId || (uid + '_' + req.fromUid);
+        const deterministicId = uid + '_' + req.fromUid;
+        const targetConnId = req.connectionId || deterministicId;
         const existingSnap = await getDoc(doc(db, 'counselorConnections', targetConnId));
         const existingData = existingSnap.exists() ? (existingSnap.data() as any) : {};
         const mergedIds = Array.from(
@@ -211,25 +212,31 @@ export function InboxPage() {
           ])
         );
 
-        await setDoc(
-          doc(db, 'counselorConnections', targetConnId),
-          {
-            counselorUid: uid,
-            counselorName: myFullName,
-            counselorEmail: userEmail.trim().toLowerCase(),
-            counselorMemberId: myMemberId,
-            scoutUid: req.fromUid,
-            scoutName: req.fromName || 'Scout',
-            scoutMemberId: req.fromMemberId || req.scoutMemberId || '',
-            badgeIds: mergedIds,
-            badgeNames: mergedNames,
-            assignedBadgeIds: mergedIds,
-            assignedBadgeNames: mergedNames,
-            status: 'active',
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        const connectionPayload = {
+          counselorUid: uid,
+          counselorName: myFullName,
+          counselorEmail: userEmail.trim().toLowerCase(),
+          counselorMemberId: myMemberId,
+          scoutUid: req.fromUid,
+          scoutName: req.fromName || 'Scout',
+          scoutMemberId: req.fromMemberId || req.scoutMemberId || '',
+          badgeIds: mergedIds,
+          badgeNames: mergedNames,
+          assignedBadgeIds: mergedIds,
+          assignedBadgeNames: mergedNames,
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        };
+
+        await setDoc(doc(db, 'counselorConnections', targetConnId), connectionPayload, {
+          merge: true,
+        });
+
+        if (targetConnId !== deterministicId) {
+          await setDoc(doc(db, 'counselorConnections', deterministicId), connectionPayload, {
+            merge: true,
+          }).catch(() => {});
+        }
 
         // Grant deterministic counselor workbook access on the Scout's account
         await setDoc(
@@ -245,7 +252,8 @@ export function InboxPage() {
         ).catch(() => {});
       } else {
         // Scout accepting a Counselor-initiated request or adding badges to an existing connection
-        const targetConnId = req.connectionId || (req.fromUid + '_' + uid);
+        const deterministicId = req.fromUid + '_' + uid;
+        const targetConnId = req.connectionId || deterministicId;
         const existingSnap = await getDoc(doc(db, 'counselorConnections', targetConnId));
         const existingData = existingSnap.exists() ? (existingSnap.data() as any) : {};
         const mergedIds = Array.from(
@@ -263,25 +271,31 @@ export function InboxPage() {
           ])
         );
 
-        await setDoc(
-          doc(db, 'counselorConnections', targetConnId),
-          {
-            counselorUid: req.fromUid,
-            counselorName: req.fromName || req.fromEmail || 'Merit Badge Counselor',
-            counselorEmail: (req.fromEmail || '').trim().toLowerCase(),
-            counselorMemberId: req.fromMemberId || '',
-            scoutUid: uid,
-            scoutName: myFullName,
-            scoutMemberId: myMemberId,
-            badgeIds: mergedIds,
-            badgeNames: mergedNames,
-            assignedBadgeIds: mergedIds,
-            assignedBadgeNames: mergedNames,
-            status: 'active',
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        const connectionPayload = {
+          counselorUid: req.fromUid,
+          counselorName: req.fromName || req.fromEmail || 'Merit Badge Counselor',
+          counselorEmail: (req.fromEmail || '').trim().toLowerCase(),
+          counselorMemberId: req.fromMemberId || '',
+          scoutUid: uid,
+          scoutName: myFullName,
+          scoutMemberId: myMemberId,
+          badgeIds: mergedIds,
+          badgeNames: mergedNames,
+          assignedBadgeIds: mergedIds,
+          assignedBadgeNames: mergedNames,
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        };
+
+        await setDoc(doc(db, 'counselorConnections', targetConnId), connectionPayload, {
+          merge: true,
+        });
+
+        if (targetConnId !== deterministicId) {
+          await setDoc(doc(db, 'counselorConnections', deterministicId), connectionPayload, {
+            merge: true,
+          }).catch(() => {});
+        }
 
         // Grant deterministic counselor workbook access on the Scout's account
         await setDoc(

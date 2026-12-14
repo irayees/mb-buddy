@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html {
@@ -6,6 +7,162 @@
     -webkit-tap-highlight-color: transparent;
   }
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100 transition-colors duration-150;
   }
+}
+
+/* Global high-contrast dark mode surfaces, text, borders, and form controls */
+.dark {
+  color-scheme: dark;
+}
+
+.dark .bg-white {
+  background-color: #0f172a !important; /* slate-900 */
+}
+
+.dark .bg-white\/95 {
+  background-color: rgb(15 23 42 / 0.95) !important;
+}
+
+.dark .bg-slate-50 {
+  background-color: #020617 !important; /* slate-950 */
+}
+
+.dark .bg-slate-50\/70,
+.dark .bg-slate-50\/60,
+.dark .bg-slate-50\/50,
+.dark .bg-slate-50\/40 {
+  background-color: rgb(30 41 59 / 0.55) !important; /* slate-800/55 */
+}
+
+.dark .bg-slate-100 {
+  background-color: #1e293b !important; /* slate-800 */
+}
+
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-200\/80,
+.dark .border-slate-300 {
+  border-color: #334155 !important; /* slate-700 */
+}
+
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1e293b !important;
+}
+
+.dark .text-slate-900 {
+  color: #f8fafc !important; /* slate-50 */
+}
+
+.dark .text-slate-800 {
+  color: #e2e8f0 !important; /* slate-200 */
+}
+
+.dark .text-slate-700 {
+  color: #cbd5e1 !important; /* slate-300 */
+}
+
+.dark .text-slate-600 {
+  color: #94a3b8 !important; /* slate-400 */
+}
+
+.dark .text-slate-500 {
+  color: #94a3b8 !important; /* slate-400 */
+}
+
+.dark .text-slate-400 {
+  color: #64748b !important; /* slate-500 */
+}
+
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-50\/60:hover,
+.dark .hover\:bg-slate-100:hover {
+  background-color: #1e293b !important;
+}
+
+.dark .hover\:text-slate-900:hover {
+  color: #f8fafc !important;
+}
+
+/* Emerald, Amber, Rose, and Sky tinted badges/banners in dark mode */
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/40,
+.dark .bg-emerald-50\/70 {
+  background-color: rgb(6 78 59 / 0.35) !important;
+}
+
+.dark .bg-emerald-100 {
+  background-color: rgb(6 78 59 / 0.55) !important;
+}
+
+.dark .border-emerald-200 {
+  border-color: rgb(16 185 129 / 0.4) !important;
+}
+
+.dark .text-emerald-800,
+.dark .text-emerald-700 {
+  color: #6ee7b7 !important; /* emerald-300 */
+}
+
+.dark .bg-amber-50,
+.dark .bg-amber-50\/70 {
+  background-color: rgb(120 53 15 / 0.35) !important;
+}
+
+.dark .bg-amber-100 {
+  background-color: rgb(120 53 15 / 0.55) !important;
+}
+
+.dark .border-amber-200 {
+  border-color: rgb(245 158 11 / 0.4) !important;
+}
+
+.dark .text-amber-900,
+.dark .text-amber-800,
+.dark .text-amber-700 {
+  color: #fcd34d !important; /* amber-300 */
+}
+
+.dark .bg-rose-50 {
+  background-color: rgb(136 19 55 / 0.35) !important;
+}
+
+.dark .border-rose-200 {
+  border-color: rgb(244 63 94 / 0.4) !important;
+}
+
+.dark .text-rose-800,
+.dark .text-rose-700 {
+  color: #fda4af !important; /* rose-300 */
+}
+
+.dark .bg-sky-50 {
+  background-color: rgb(12 74 110 / 0.35) !important;
+}
+
+.dark .text-sky-800,
+.dark .text-sky-700 {
+  color: #7dd3fc !important;
+}
+
+/* Inputs, textareas, and selects in dark mode */
+.dark input:not([type="checkbox"]):not([type="radio"]),
+.dark textarea,
+.dark select {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #f8fafc !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+.dark input:disabled,
+.dark textarea:disabled,
+.dark select:disabled {
+  background-color: #0f172a !important;
+  color: #64748b !important;
 }

@@ -6,8 +6,19 @@ import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { PlatformNoticeBanner } from '../components/PlatformNoticeBanner';
 import { useIsAdmin } from '../hooks/useIsAdmin';
+import { useTheme } from '../hooks/useTheme';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, BookOpen, Compass, User, ShieldCheck, UserCheck, Inbox } from 'lucide-react';
+import {
+  Home,
+  BookOpen,
+  Compass,
+  User,
+  ShieldCheck,
+  UserCheck,
+  Inbox,
+  Moon,
+  Sun,
+} from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -19,7 +30,8 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const { isAdmin } = useIsAdmin();
-  const { previewRole, setPreviewRole } = useAdminRolePreview();
+  const { previewRole } = useAdminRolePreview();
+  const { isDark, toggleTheme } = useTheme();
   const [currentUid, setCurrentUid] = useState<string | null>(() => getAuth().currentUser?.uid ?? null);
   const [profile, setProfile] = useState<any>(null);
   const [pendingReqCount, setPendingReqCount] = useState(0);
@@ -81,6 +93,7 @@ export function AppShell() {
     });
     return () => unsub();
   }, [currentUid]);
+
   const effectiveRole: PreviewRole = isAdmin
     ? previewRole
     : ((profile?.role as PreviewRole) || 'scout');
@@ -92,28 +105,37 @@ export function AppShell() {
   const showAdminTab = isAdmin && effectiveRole === 'admin';
   const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = [
     ...NAV_ITEMS,
-    ...(showCounselorTab ? [{
-      to: '/counselor',
-      label:
-        profile?.role === 'parent'
-          ? 'Parent Hub'
-          : profile?.role === 'other'
-          ? 'Unit Leader'
-          : 'Counselor',
-      icon: UserCheck,
-    }] : []),
+    ...(showCounselorTab
+      ? [
+          {
+            to: '/counselor',
+            label:
+              profile?.role === 'parent'
+                ? 'Parent Hub'
+                : profile?.role === 'other'
+                ? 'Unit Leader'
+                : 'Counselor',
+            icon: UserCheck,
+          },
+        ]
+      : []),
     ...(showAdminTab ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
   ];
+
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
-      <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 bg-white px-4 py-6">
+    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-6">
         <div className="px-2 mb-8">
-          <div className="text-lg font-bold tracking-tight text-slate-900">
+          <div className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Merit Badge Buddy
           </div>
-          <div className="text-xs text-slate-500">Digital Scout Organizer</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Digital Scout Organizer
+          </div>
         </div>
-        <nav className="space-y-1">
+
+        <nav className="flex-1 space-y-1">
           {resolvedNavItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -122,8 +144,8 @@ export function AppShell() {
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-800 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`
               }
             >
@@ -137,7 +159,43 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+
+        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 transition"
+          >
+            {isDark ? (
+              <>
+                <Sun className="h-5 w-5 shrink-0 text-amber-400" />
+                <span>Light Mode</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-5 w-5 shrink-0 text-slate-500" />
+                <span>Dark Mode</span>
+              </>
+            )}
+          </button>
+        </div>
       </aside>
+
+      {/* Mobile Top Header Bar with Theme Toggle */}
+      <header className="md:hidden sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs px-4 h-14">
+        <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          Merit Badge Buddy
+        </span>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </header>
 
       <main className="flex-1 md:pl-60 pb-24 md:pb-10">
         <PlatformNoticeBanner />
@@ -148,7 +206,7 @@ export function AppShell() {
 
       <nav
         aria-label="Primary Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs w-full overflow-hidden"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs w-full overflow-hidden"
       >
         <div className="flex items-center justify-around h-16 px-1">
           {resolvedNavItems.map(({ to, label, icon: Icon }) => (
@@ -158,7 +216,9 @@ export function AppShell() {
               end={to === '/'}
               className={({ isActive }) =>
                 `flex flex-1 flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium ${
-                  isActive ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+                  isActive
+                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`
               }
             >

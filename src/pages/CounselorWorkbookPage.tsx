@@ -29,7 +29,11 @@ import { BADGE_CATALOG } from '../data/badges';
 import { db } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useProfile } from '../hooks/useProfile';
-import { ensureCounselorAccessGrant } from '../services/counselorService';
+import {
+  ensureCounselorAccessGrant,
+  getDeterministicConnectionId,
+  isActiveConnectionStatus,
+} from '../services/counselorService';
 import { subscribeToEnrollmentResponses } from '../services/responseService';
 import {
   recordWorkbookRevision,
@@ -231,28 +235,84 @@ export function CounselorWorkbookPage() {
       setLoading(true);
       setError(null);
       try {
-        const qConn = query(
-          collection(db, 'counselorConnections'),
-          where('scoutUid', '==', scoutUid)
-        );
-        const connSnap = await getDocs(qConn);
         const myEmailLower = (user.email || '').trim().toLowerCase();
-        const matchedDoc = connSnap.docs.find((d) => {
-          const data = d.data() as any;
-          if (data.status !== 'active') return false;
-          if (data.counselorUid === user.uid) return true;
-          if (Array.isArray(data.coAdultUids) && data.coAdultUids.includes(user.uid)) return true;
-          if (
-            myEmailLower &&
-            Array.isArray(data.coAdultEmails) &&
-            data.coAdultEmails.map((e: string) => e.toLowerCase()).includes(myEmailLower)
-          ) {
-            return true;
-          }
-          return false;
-        });
+        const candidates: CounselorConnection[] = [];
 
-        if (!matchedDoc) {
+        // Rule-compliant query 1: primary Counselor connection (counselorUid == currentUid && scoutUid == scoutUid)
+        try {
+          const qCounselor = query(
+            collection(db, 'counselorConnections'),
+            where('counselorUid', '==', user.uid),
+            where('scoutUid', '==', scoutUid)
+          );
+          const snap = await getDocs(qCounselor);
+          snap.forEach((d) => {
+            candidates.push({
+              id: d.id,
+              ...(d.data() as Omit<CounselorConnection, 'id'>),
+            });
+          });
+        } catch {
+          // Continue to deterministic / co-adult fallbacks
+        }
+
+        // Rule-compliant lookup 2: deterministic doc ID counselorConnections/{counselorUid}_{scoutUid}
+        if (candidates.length === 0) {
+          try {
+            const detId = getDeterministicConnectionId(user.uid, scoutUid);
+            const detSnap = await getDoc(doc(db, 'counselorConnections', detId));
+            if (detSnap.exists()) {
+              candidates.push({
+                id: detSnap.id,
+                ...(detSnap.data() as Omit<CounselorConnection, 'id'>),
+              });
+            }
+          } catch {
+            // Continue to co-adult fallbacks
+          }
+        }
+
+        // Rule-compliant query 3: Two-Deep co-adult by UID
+        if (candidates.length === 0) {
+          try {
+            const qCoUid = query(
+              collection(db, 'counselorConnections'),
+              where('coAdultUids', 'array-contains', user.uid)
+            );
+            const snap = await getDocs(qCoUid);
+            snap.forEach((d) => {
+              const data = d.data() as Omit<CounselorConnection, 'id'>;
+              if (data.scoutUid === scoutUid) {
+                candidates.push({ id: d.id, ...data });
+              }
+            });
+          } catch {
+            // Continue to email fallback
+          }
+        }
+
+        // Rule-compliant query 4: Two-Deep co-adult by email
+        if (candidates.length === 0 && myEmailLower) {
+          try {
+            const qCoEmail = query(
+              collection(db, 'counselorConnections'),
+              where('coAdultEmails', 'array-contains', myEmailLower)
+            );
+            const snap = await getDocs(qCoEmail);
+            snap.forEach((d) => {
+              const data = d.data() as Omit<CounselorConnection, 'id'>;
+              if (data.scoutUid === scoutUid) {
+                candidates.push({ id: d.id, ...data });
+              }
+            });
+          } catch {
+            // Ignore
+          }
+        }
+
+        const matchedConn = candidates.find((c) => isActiveConnectionStatus(c.status));
+
+        if (!matchedConn) {
           if (active) {
             setError('You do not have an active connection with this Scout.');
             setLoading(false);
@@ -260,29 +320,65 @@ export function CounselorWorkbookPage() {
           return;
         }
 
-        const connObj: CounselorConnection = {
-          id: matchedDoc.id,
-          ...(matchedDoc.data() as Omit<CounselorConnection, 'id'>),
-        };
+        const connObj: CounselorConnection = matchedConn;
         if (active) setConnection(connObj);
 
-        // Ensure self-verifying access grant exists before reading Scout subcollections
+        // Ensure deterministic access grant & mirror doc exist before reading Scout subcollections
         if (connObj.counselorUid === user.uid) {
           await ensureCounselorAccessGrant(connObj);
         }
 
-        // Load Scout profile
-        const sSnap = await getDoc(doc(db, 'users', scoutUid));
-        if (active && sSnap.exists()) {
-          setScoutProfile(sSnap.data() as Partial<ScoutProfile>);
+        // Load Scout profile (non-fatal if restricted)
+        try {
+          const sSnap = await getDoc(doc(db, 'users', scoutUid));
+          if (active && sSnap.exists()) {
+            setScoutProfile(sSnap.data() as Partial<ScoutProfile>);
+          }
+        } catch (profileErr) {
+          console.warn('Could not read Scout profile doc; falling back to connection metadata.', profileErr);
         }
 
-        // Load Scout enrollments
-        const enrSnap = await getDocs(collection(db, 'users', scoutUid, 'enrollments'));
-        const enrList: BadgeEnrollment[] = enrSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<BadgeEnrollment, 'id'>),
-        }));
+        // Load Scout enrollments (with fallback to users/{scoutUid}/badges)
+        let enrList: BadgeEnrollment[] = [];
+        try {
+          const enrSnap = await getDocs(collection(db, 'users', scoutUid, 'enrollments'));
+          enrList = enrSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<BadgeEnrollment, 'id'>),
+          }));
+        } catch (enrErr) {
+          console.warn('Could not load enrollments subcollection:', enrErr);
+        }
+
+        if (enrList.length === 0) {
+          try {
+            const badgesSnap = await getDocs(collection(db, 'users', scoutUid, 'badges'));
+            enrList = badgesSnap.docs
+              .map((d) => {
+                const data = d.data() as any;
+                const bId = data.badgeId || d.id;
+                const catalogBadge = BADGE_CATALOG[bId];
+                if (!catalogBadge) return null;
+                return {
+                  id: d.id,
+                  badgeId: bId,
+                  requirementVersion:
+                    data.requirementVersion || catalogBadge.activeVersion,
+                  counselor: {
+                    hasCounselor: Boolean(data.counselorUid || data.counselorName),
+                    name: data.counselorName || '',
+                  },
+                  status: data.status === 'workbook_complete' ? 'workbook_complete' : 'active',
+                  startedAt: data.startedAt || data.createdAt || null,
+                  updatedAt: data.updatedAt || null,
+                } as BadgeEnrollment;
+              })
+              .filter((item): item is BadgeEnrollment => item !== null);
+          } catch {
+            // Non-blocking fallback
+          }
+        }
+
         enrList.sort((a, b) => {
           const nameA = BADGE_CATALOG[a.badgeId]?.name || a.badgeId;
           const nameB = BADGE_CATALOG[b.badgeId]?.name || b.badgeId;
@@ -292,7 +388,9 @@ export function CounselorWorkbookPage() {
         if (active) {
           setEnrollments(enrList);
           const linkedIds = new Set<string>([
-            ...(Array.isArray((connObj as any).assignedBadgeIds) ? (connObj as any).assignedBadgeIds : []),
+            ...(Array.isArray((connObj as any).assignedBadgeIds)
+              ? (connObj as any).assignedBadgeIds
+              : []),
             ...(Array.isArray((connObj as any).badgeIds) ? (connObj as any).badgeIds : []),
           ]);
           if (badgeId && enrList.some((e) => e.badgeId === badgeId)) {
@@ -305,7 +403,9 @@ export function CounselorWorkbookPage() {
       } catch (err: any) {
         console.error('Failed to load Scout workbook:', err);
         if (active) {
-          setError('Unable to load this Scout’s workbook. Please verify your connection is active.');
+          setError(
+            'Unable to load this Scout’s workbook right now. Please refresh or verify your connection.'
+          );
         }
       } finally {
         if (active) setLoading(false);

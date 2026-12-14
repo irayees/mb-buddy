@@ -32,7 +32,7 @@ service cloud.firestore {
         ) ||
         (
           exists(/databases/$(database)/documents/counselorConnections/$(request.auth.uid + '_' + scoutUid)) &&
-          get(/databases/$(database)/documents/counselorConnections/$(request.auth.uid + '_' + scoutUid)).data.status == 'active'
+          get(/databases/$(database)/documents/counselorConnections/$(request.auth.uid + '_' + scoutUid)).data.status in ['active', 'connected']
         ) ||
         (
           exists(/databases/$(database)/documents/users/$(scoutUid)) &&
@@ -75,7 +75,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)) &&
           get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.counselorUid == request.auth.uid &&
           get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.scoutUid == uid &&
-          get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.status == 'active'
+          get(/databases/$(database)/documents/counselorConnections/$(request.resource.data.connectionId)).data.status in ['active', 'connected']
         );
         allow delete: if isOwner(uid) || (isSignedIn() && request.auth.uid == counselorUid) || isAdmin();
       }

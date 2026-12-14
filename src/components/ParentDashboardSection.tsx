@@ -243,40 +243,53 @@ export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {linkedConnections.map((conn) => (
-            <div
-              key={conn.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900">
-                    {conn.scoutName || 'Connected Scout'}
-                  </span>
-                  {conn.scoutMemberId && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                      ID #{conn.scoutMemberId}
+          {linkedConnections.map((conn) => {
+            const isActive = conn.status === 'active' || conn.status === 'connected';
+            return (
+              <div
+                key={conn.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      {isActive ? conn.scoutName || 'Connected Scout' : 'Pending Scout'}
                     </span>
-                  )}
+                    {conn.scoutMemberId && (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        ID #{conn.scoutMemberId}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Counselor: <span className="font-medium text-slate-700">{conn.counselorName || 'Assigned Counselor'}</span>
+                    {conn.badgeName ? ` • Badge: ${conn.badgeName}` : ''}
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Counselor: <span className="font-medium text-slate-700">{conn.counselorName || 'Assigned Counselor'}</span>
-                  {conn.badgeName ? ` • Badge: ${conn.badgeName}` : ''}
-                </p>
+                <div className="flex items-center gap-2">
+                  {isActive && conn.scoutUid && (
+                    <a
+                      href={`/counselor/scout/${conn.scoutUid}`}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                    >
+                      View Workbook
+                    </a>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                    {isActive ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Two-Deep Active
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="h-3.5 w-3.5" /> Pending Approval
+                      </>
+                    )}
+                  </span>
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                {conn.status === 'active' ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Two-Deep Active
-                  </>
-                ) : (
-                  <>
-                    <Clock className="h-3.5 w-3.5" /> Pending Approval
-                  </>
-                )}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

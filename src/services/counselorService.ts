@@ -41,13 +41,77 @@ export interface MatchedScoutUser {
   council?: string;
 }
 
+export function getDeterministicConnectionId(counselorUid: string, scoutUid: string): string {
+  return `${counselorUid}_${scoutUid}`;
+}
+
+export function isActiveConnectionStatus(status?: string | null): boolean {
+  return status === 'active' || status === 'connected';
+}
+
 export async function ensureCounselorAccessGrant(conn: {
   id: string;
   scoutUid?: string;
   counselorUid?: string;
   status?: string;
+  scoutName?: string;
+  scoutEmail?: string;
+  scoutMemberId?: string;
+  counselorName?: string;
+  counselorEmail?: string;
+  counselorMemberId?: string;
+  badgeIds?: string[];
+  badgeNames?: string[];
+  assignedBadgeIds?: string[];
+  assignedBadgeNames?: string[];
+  twoDeepVerified?: boolean;
+  coAdults?: CoAdultParticipant[];
+  coAdultUids?: string[];
+  coAdultEmails?: string[];
 }): Promise<void> {
-  if (!conn.id || !conn.scoutUid || !conn.counselorUid || conn.status !== 'active') return;
+  if (!conn.id || !conn.scoutUid || !conn.counselorUid || !isActiveConnectionStatus(conn.status)) {
+    return;
+  }
+
+  const deterministicId = getDeterministicConnectionId(conn.counselorUid, conn.scoutUid);
+
+  if (conn.id !== deterministicId) {
+    try {
+      await setDoc(
+        doc(db, 'counselorConnections', deterministicId),
+        {
+          scoutUid: conn.scoutUid,
+          counselorUid: conn.counselorUid,
+          status: 'active',
+          ...(conn.scoutName ? { scoutName: conn.scoutName } : {}),
+          ...(conn.scoutEmail ? { scoutEmail: conn.scoutEmail } : {}),
+          ...(conn.scoutMemberId ? { scoutMemberId: conn.scoutMemberId } : {}),
+          ...(conn.counselorName ? { counselorName: conn.counselorName } : {}),
+          ...(conn.counselorEmail ? { counselorEmail: conn.counselorEmail } : {}),
+          ...(conn.counselorMemberId ? { counselorMemberId: conn.counselorMemberId } : {}),
+          ...(Array.isArray(conn.badgeIds) ? { badgeIds: conn.badgeIds } : {}),
+          ...(Array.isArray(conn.badgeNames) ? { badgeNames: conn.badgeNames } : {}),
+          ...(Array.isArray(conn.assignedBadgeIds)
+            ? { assignedBadgeIds: conn.assignedBadgeIds }
+            : {}),
+          ...(Array.isArray(conn.assignedBadgeNames)
+            ? { assignedBadgeNames: conn.assignedBadgeNames }
+            : {}),
+          ...(typeof conn.twoDeepVerified === 'boolean'
+            ? { twoDeepVerified: conn.twoDeepVerified }
+            : {}),
+          ...(Array.isArray(conn.coAdults) ? { coAdults: conn.coAdults } : {}),
+          ...(Array.isArray(conn.coAdultUids) ? { coAdultUids: conn.coAdultUids } : {}),
+          ...(Array.isArray(conn.coAdultEmails) ? { coAdultEmails: conn.coAdultEmails } : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch {
+      // Non-blocking deterministic mirror
+    }
+  }
+
   try {
     await setDoc(
       doc(db, 'users', conn.scoutUid, 'authorizedCounselors', conn.counselorUid),
@@ -462,6 +526,11 @@ export async function respondToConnectionRequest(params: {
   });
 
   if (params.accept) {
+    await ensureCounselorAccessGrant({
+      ...params.connection,
+      status: 'active',
+    });
+
     try {
       await addDoc(collection(db, 'inboxNotifications'), {
         recipientUid: params.connection.counselorUid,
