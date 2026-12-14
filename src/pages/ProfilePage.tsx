@@ -17,8 +17,10 @@ export function ProfilePage({
   onSaved: () => Promise<void>;
 }) {
   const { isAdmin } = useIsAdmin();
+  const { previewRole, setPreviewRole } = useAdminRolePreview();
   const [firstName, setFirstName] = useState(profile.firstName);
   const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
+  const activeRole = isAdmin ? (previewRole === 'admin' ? 'admin' : previewRole) : role;
   const [copiedMemberId, setCopiedMemberId] = useState(false);
   const [lastName, setLastName] = useState(profile.lastName ?? '');
   const [troopNumber, setTroopNumber] = useState(profile.troopNumber ?? '');
@@ -59,12 +61,18 @@ export function ProfilePage({
             <label className="block text-sm font-semibold text-slate-800">Account Role</label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {USER_ROLE_OPTIONS.map((opt) => {
-                const active = role === opt.value;
+                const active = (isAdmin ? activeRole : role) === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setRole(opt.value)}
+                    onClick={() => {
+                    if (isAdmin) {
+                      setPreviewRole(opt.value as any);
+                    } else {
+                      setRole(opt.value as UserRole);
+                    }
+                  }}
                     className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
                       active
                         ? 'border-emerald-600 bg-emerald-50/80 text-emerald-950 ring-1 ring-emerald-600'
