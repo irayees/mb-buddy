@@ -47,8 +47,8 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
             <section className="space-y-1.5">
               <h3 className="font-bold text-slate-900">1. Independent Educational Companion (Non-Affiliation)</h3>
               <p>
-                Merit Badge Workbook is an independent digital organizer built to help Scouts prepare notes, logs,
-                budgets, and evidence workbooks. It is not officially affiliated with, endorsed by, or a substitute for
+                Merit Badge Buddy is an independent digital organizer built to help Scouts prepare notes, logs,
+                budgets, and evidence workbooks. It is not officially affiliated with, endorsed by Scouting America, or a substitute for
                  (scouting.org), Scoutbook Plus, or official Merit Badge Pamphlets.
               </p>
             </section>

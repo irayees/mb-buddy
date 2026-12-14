@@ -156,7 +156,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
 
         if (!active) return;
         if (!enr) {
-          setError('Merit badge workbook not found.');
+          setError('Merit Badge Buddy not found.');
           setLoading(false);
           return;
         }
@@ -166,7 +166,7 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         setCEmail(enr.counselor?.email ?? '');
         setCPhone(enr.counselor?.phone ?? '');
       } catch (err) {
-        console.error('Failed to load merit badge workbook:', err);
+        console.error('Failed to load Merit Badge Buddy:', err);
         if (active) setError('Could not load merit badge.');
       } finally {
         if (active) setLoading(false);

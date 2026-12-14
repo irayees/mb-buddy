@@ -20,7 +20,7 @@ function AuthenticatedRoutes() {
   if (authLoading || (user && profileLoading)) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-        Loading Merit Badge Workbook…
+        Loading Merit Badge Buddy…
       </div>
     );
   }

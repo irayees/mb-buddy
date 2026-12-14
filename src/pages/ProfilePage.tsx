@@ -137,7 +137,7 @@ export function ProfilePage({
 
         <div className="flex items-center justify-between border-t border-slate-100 pt-3">
           <div className="text-xs text-slate-500">
-            Merit Badge Workbook v1.1.0 • Independent Scout utility (not affiliated with )
+            Merit Badge Buddy v1.1.0 • Independent Scout utility (not affiliated with Scouting America)
           </div>
           <button
             type="button"

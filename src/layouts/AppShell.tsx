@@ -20,7 +20,7 @@ export function AppShell() {
       <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 bg-white px-4 py-6">
         <div className="px-2 mb-8">
           <div className="text-lg font-bold tracking-tight text-slate-900">
-            Merit Badge Workbook
+            Merit Badge Buddy
           </div>
           <div className="text-xs text-slate-500">Digital Scout Organizer</div>
         </div>

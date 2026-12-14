@@ -117,7 +117,7 @@ export async function generateWorkbookPdf({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
-  doc.text('MERIT BADGE WORKBOOK', marginX, y);
+  doc.text('Merit Badge Buddy', marginX, y);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -669,7 +669,7 @@ export async function generateWorkbookPdf({
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105);
-      doc.text(normalizePdfText(`${badge.name} Merit Badge Workbook`), marginX, 30);
+      doc.text(normalizePdfText(`${badge.name} Merit Badge Buddy`), marginX, 30);
 
       doc.setFont('helvetica', 'normal');
       doc.text(`Scout: ${scoutName}`, marginX + contentWidth, 30, { align: 'right' });
@@ -688,7 +688,7 @@ export async function generateWorkbookPdf({
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      normalizePdfText(`${badge.name} Merit Badge Workbook`),
+      normalizePdfText(`${badge.name} Merit Badge Buddy`),
       marginX,
       footerY
     );
