@@ -12,6 +12,7 @@ import { Home, BookOpen, Compass, User, ShieldCheck, UserCheck, Inbox } from 'lu
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/library', label: 'Library', icon: BookOpen },
+  { to: '/inbox', label: 'Inbox', icon: Inbox },
   { to: '/resources', label: 'Resources', icon: Compass },
   { to: '/profile', label: 'Profile', icon: User },
 ];
@@ -26,7 +27,7 @@ export function AppShell() {
   const inboxUnreadCount = pendingReqCount + unreadNotifCount;
 
   useEffect(() => {
-    const activeUid = profile?.uid || auth.currentUser?.uid;
+    const activeUid = currentUid || profile?.uid || auth.currentUser?.uid;
     if (!activeUid) {
       setPendingReqCount(0);
       setUnreadNotifCount(0);
@@ -34,19 +35,25 @@ export function AppShell() {
     }
 
     const unsubReqs = onSnapshot(
-      query(collection(db, 'connectionRequests'), where('toUid', '==', activeUid)),
+      query(
+        collection(db, 'connectionRequests'),
+        where('toUid', '==', activeUid),
+        where('status', '==', 'pending')
+      ),
       (snap) => {
-        const count = snap.docs.filter((d) => d.data()?.status === 'pending').length;
-        setPendingReqCount(count);
+        setPendingReqCount(snap.size);
       },
       () => {}
     );
 
     const unsubNotifs = onSnapshot(
-      query(collection(db, 'notifications'), where('recipientUid', '==', activeUid)),
+      query(
+        collection(db, 'notifications'),
+        where('recipientUid', '==', activeUid),
+        where('read', '==', false)
+      ),
       (snap) => {
-        const count = snap.docs.filter((d) => d.data()?.read === false).length;
-        setUnreadNotifCount(count);
+        setUnreadNotifCount(snap.size);
       },
       () => {}
     );
@@ -55,7 +62,7 @@ export function AppShell() {
       unsubReqs();
       unsubNotifs();
     };
-  }, [profile?.uid]);
+  }, [currentUid, profile?.uid]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(getAuth(), (u) => {
@@ -120,8 +127,13 @@ export function AppShell() {
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
-              {label}
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="flex-1">{label}</span>
+              {to === '/inbox' && inboxUnreadCount > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+                  {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -136,22 +148,29 @@ export function AppShell() {
 
       <nav
         aria-label="Primary Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs w-full overflow-hidden w-full overflow-hidden"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs w-full overflow-hidden"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="flex items-center justify-around h-16 px-1">
           {resolvedNavItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+                `flex flex-1 flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium ${
                   isActive ? 'text-emerald-700 font-semibold' : 'text-slate-500'
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
-              <span>{label}</span>
+              <span className="relative inline-flex">
+                <Icon className="h-5 w-5" />
+                {to === '/inbox' && inboxUnreadCount > 0 && (
+                  <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
+                  </span>
+                )}
+              </span>
+              <span className="truncate max-w-full">{label}</span>
             </NavLink>
           ))}
         </div>

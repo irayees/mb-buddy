@@ -385,6 +385,38 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
   const [scoutBadges, setScoutBadges] = useState<ScoutBadgeProgressSummary[]>([]);
   const [selectedBadgeId, setSelectedBadgeId] = useState<string | null>(null);
 
+  // Delete Confirmation Modal state
+  const [confirmDeleteModal, setConfirmDeleteModal] = useState<
+    | { type: 'connection'; conn: CounselorConnection }
+    | {
+        type: 'coAdult';
+        conn: CounselorConnection;
+        adultName: string;
+        adultEmail: string;
+        adultRole: string;
+      }
+    | null
+  >(null);
+  const [deletingConfirmed, setDeletingConfirmed] = useState(false);
+
+  async function handleConfirmDelete() {
+    if (!confirmDeleteModal) return;
+    setDeletingConfirmed(true);
+    try {
+      if (confirmDeleteModal.type === 'connection') {
+        await removeConnection(confirmDeleteModal.conn.id);
+      } else {
+        await removeCopiedAdultFromConnection({
+          connection: confirmDeleteModal.conn,
+          adultEmail: confirmDeleteModal.adultEmail,
+        });
+      }
+      setConfirmDeleteModal(null);
+    } finally {
+      setDeletingConfirmed(false);
+    }
+  }
+
   useEffect(() => {
     if (!user?.uid) return;
     setLoadingConnections(true);
@@ -418,14 +450,16 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
   const filteredCounselorConnections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return myCounselorConnections;
-    return myCounselorConnections.filter(
-      (c) =>
-        (c.scoutName || '').toLowerCase().includes(q) ||
+    return myCounselorConnections.filter((c) => {
+      const visibleName = c.status === 'active' && c.scoutName ? c.scoutName : 'Pending Scout';
+      return (
+        visibleName.toLowerCase().includes(q) ||
         (c.scoutMemberId || '').toLowerCase().includes(q) ||
         (c.coAdults || []).some(
           (a) => a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q)
         )
-    );
+      );
+    });
   }, [myCounselorConnections, searchQuery]);
 
   async function handleAddScout(e: React.FormEvent) {
@@ -433,34 +467,39 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
     if (!user?.uid) return;
     setAddError(null);
     setAddSuccess(null);
+
+    const cleanMemberId = memberIdInput.trim();
+    const cleanFirstName = firstNameInput.trim();
+    if (!cleanMemberId || !cleanFirstName) {
+      setAddError('Please enter both the Scout’s Scouting America Member ID and First Name.');
+      return;
+    }
+
     setSubmittingAdd(true);
 
     try {
-      const res = await connectOrRequestScout({
+      await connectOrRequestScout({
         counselorUid: user.uid,
         counselorName,
         counselorEmail: user.email || '',
         counselorMemberId: profile?.memberId,
-        memberId: memberIdInput,
-        firstName: firstNameInput,
-        lastName: lastNameInput,
+        memberId: cleanMemberId,
+        firstName: cleanFirstName,
+        lastName: lastNameInput.trim(),
       });
 
-      if (res.status === 'active') {
-        setAddSuccess(
-          `Connected with ${res.scoutName}! Copy a Parent, Scoutmaster, or Committee Chair onto the thread below to enable commenting.`
-        );
-      } else {
-        setAddSuccess(
-          `Connection request sent to ${res.scoutName} (Member ID #${memberIdInput.trim()}). They can approve it from their Inbox.`
-        );
-      }
+      setAddSuccess(
+        `Connection request sent for Member ID #${cleanMemberId}. They can approve it from their Inbox.`
+      );
 
       setMemberIdInput('');
       setFirstNameInput('');
       setLastNameInput('');
     } catch (err: any) {
-      setAddError(err?.message || 'Unable to add Scout.');
+      setAddError(
+        err?.message ||
+          'No Scout account matched that Member ID and name. Please verify both with the Scout.'
+      );
     } finally {
       setSubmittingAdd(false);
     }
@@ -621,8 +660,8 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
             <h2 className="text-base font-bold text-slate-900">Add a Scout</h2>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Enter the Scout’s <span className="font-semibold text-slate-700">Member ID + First &amp; Last Name</span> (or First Name alone if they have no last name set) to connect immediately—or enter{' '}
-            <span className="font-semibold text-slate-700">Member ID only</span> to send a connection request to the Scout.
+            Enter the Scout’s <span className="font-semibold text-slate-700">Scouting America Member ID</span> and{' '}
+            <span className="font-semibold text-slate-700">First Name</span> (plus Last Name if set on their profile) to send a connection request.
           </p>
 
           {!hasRequiredCounselorCredentials && (
@@ -709,6 +748,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                   value={firstNameInput}
                   onChange={(e) => setFirstNameInput(e.target.value)}
                   placeholder="Required"
+                  required
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
@@ -727,25 +767,14 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-xs text-slate-500">
-                {firstNameInput.trim()
-                  ? 'Mode: Instant Connect (verifies Member ID + Name)'
-                  : 'Mode: Request Connect (sends approval request to Scout)'}
-              </span>
+            <div className="flex items-center justify-end pt-1">
               <button
                 type="submit"
                 disabled={submittingAdd}
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-emerald-800 disabled:opacity-50"
               >
                 <UserPlus className="h-4 w-4" />
-                <span>
-                  {submittingAdd
-                    ? 'Processing...'
-                    : firstNameInput.trim()
-                    ? 'Connect Scout Instantly'
-                    : 'Send Connection Request'}
-                </span>
+                <span>{submittingAdd ? 'Sending...' : 'Send Connection Request'}</span>
               </button>
             </div>
           </form>
@@ -804,7 +833,9 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{conn.status === 'active' && conn.scoutName ? conn.scoutName : ('Member ID #' + conn.scoutMemberId)}</h3>
+                          <h3 className="text-base font-bold text-slate-900">
+                            {conn.status === 'active' && conn.scoutName ? conn.scoutName : 'Pending Scout'}
+                          </h3>
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
                             ID #{conn.scoutMemberId}
                           </span>
@@ -864,7 +895,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
 
                         <button
                           type="button"
-                          onClick={() => removeConnection(conn.id)}
+                          onClick={() => setConfirmDeleteModal({ type: 'connection', conn })}
                           title="Remove connection"
                           className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                         >
@@ -895,9 +926,12 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                               <button
                                 type="button"
                                 onClick={() =>
-                                  removeCopiedAdultFromConnection({
-                                    connection: conn,
+                                  setConfirmDeleteModal({
+                                    type: 'coAdult',
+                                    conn,
+                                    adultName: adult.name,
                                     adultEmail: adult.email,
+                                    adultRole: adult.roleLabel,
                                   })
                                 }
                                 title="Remove copied adult"
@@ -1020,7 +1054,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                       <span className="text-base font-bold text-slate-900">
                         {isScoutHere
                           ? `Counselor: ${conn.counselorName}`
-                          : `Scout: ${conn.status === 'active' && conn.scoutName ? conn.scoutName : ('Member ID #' + conn.scoutMemberId)} • Counselor: ${conn.counselorName}`}
+                          : `Scout: ${conn.status === 'active' && conn.scoutName ? conn.scoutName : 'Pending Scout'} • Counselor: ${conn.counselorName}`}
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
@@ -1200,6 +1234,70 @@ return (
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {confirmDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {confirmDeleteModal.type === 'connection'
+                  ? 'Remove Scout Connection?'
+                  : 'Remove Copied Adult?'}
+              </h3>
+              <button
+                type="button"
+                disabled={deletingConfirmed}
+                onClick={() => setConfirmDeleteModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-2 text-sm text-slate-600">
+              {confirmDeleteModal.type === 'connection' ? (
+                <>
+                  Are you sure you want to remove{' '}
+                  <span className="font-semibold text-slate-900">
+                    {confirmDeleteModal.conn.status === 'active' && confirmDeleteModal.conn.scoutName
+                      ? confirmDeleteModal.conn.scoutName
+                      : 'Pending Scout'}
+                  </span>{' '}
+                  (ID #{confirmDeleteModal.conn.scoutMemberId})? Reconnecting later will require sending a new connection request.
+                </>
+              ) : (
+                <>
+                  Are you sure you want to remove{' '}
+                  <span className="font-semibold text-slate-900">
+                    {confirmDeleteModal.adultName}
+                  </span>{' '}
+                  ({confirmDeleteModal.adultEmail}) from this thread? Commenting will remain locked unless another adult is copied onto the thread.
+                </>
+              )}
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingConfirmed}
+                onClick={() => setConfirmDeleteModal(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingConfirmed}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deletingConfirmed ? 'Removing...' : 'Confirm Remove'}
+              </button>
             </div>
           </div>
         </div>

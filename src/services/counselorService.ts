@@ -76,17 +76,39 @@ export async function connectOrRequestScout(params: {
   memberId: string;
   firstName?: string;
   lastName?: string;
-}): Promise<{ status: 'active' | 'pending'; scoutName: string; connectionId: string }> {
+}): Promise<{ status: 'pending'; scoutName: string; connectionId: string }> {
   const cleanMemberId = params.memberId.trim();
-  if (!cleanMemberId) {
-    throw new Error('Please enter the Scout’s Scouting America Member ID.');
+  const enteredFirst = (params.firstName || '').trim();
+  const enteredLast = (params.lastName || '').trim();
+
+  if (!cleanMemberId || !enteredFirst) {
+    throw new Error('Please enter both the Scout’s Scouting America Member ID and First Name.');
   }
+
+  if (auth.currentUser?.uid) {
+    const meSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+    const me = meSnap.exists() ? meSnap.data() : null;
+    if (!me?.firstName?.trim() || !me?.lastName?.trim() || !me?.memberId?.trim()) {
+      throw new Error('Counselor full name and Scouting America Member ID are required before sending a request to a Scout.');
+    }
+  }
+
+  const GENERIC_MISMATCH_ERROR =
+    'No Scout account matched that Member ID and name. Please verify both with the Scout.';
 
   const scout = await findScoutByMemberId(cleanMemberId);
   if (!scout) {
-    throw new Error(
-      'No Scout profile found with that Member ID. Ask the Scout to enter their Member ID on their Profile page first.'
-    );
+    throw new Error(GENERIC_MISMATCH_ERROR);
+  }
+
+  const firstMatches = enteredFirst.toLowerCase() === scout.firstName.toLowerCase();
+  const scoutHasLast = Boolean(scout.lastName && scout.lastName.trim());
+  const lastMatches = scoutHasLast
+    ? enteredLast.toLowerCase() === (scout.lastName || '').trim().toLowerCase()
+    : enteredLast === '' || enteredLast.toLowerCase() === (scout.lastName || '').toLowerCase();
+
+  if (!firstMatches || !lastMatches) {
+    throw new Error(GENERIC_MISMATCH_ERROR);
   }
 
   if (scout.uid === params.counselorUid) {
@@ -110,44 +132,10 @@ export async function connectOrRequestScout(params: {
     }
   }
 
-  const enteredFirst = (params.firstName || '').trim();
-  const enteredLast = (params.lastName || '').trim();
   const scoutFullName = [scout.firstName, scout.lastName].filter(Boolean).join(' ').trim() || 'Scout';
+  const status: 'pending' = 'pending';
+  const connectionMethod = 'member_id_request';
 
-  let isInstantMatch = false;
-
-  if (enteredFirst || enteredLast) {
-    if (!enteredFirst) {
-      throw new Error('Please enter the Scout’s First Name along with Last Name, or leave both blank to send a request.');
-    }
-
-    const firstMatches = enteredFirst.toLowerCase() === scout.firstName.toLowerCase();
-    const scoutHasLast = Boolean(scout.lastName && scout.lastName.trim());
-    const lastMatches = scoutHasLast
-      ? enteredLast.toLowerCase() === (scout.lastName || '').trim().toLowerCase()
-      : enteredLast === '' || enteredLast.toLowerCase() === (scout.lastName || '').toLowerCase();
-
-    if (!firstMatches || !lastMatches) {
-      throw new Error(
-        scoutHasLast
-          ? 'Member ID matched a Scout, but the First & Last Name did not match their profile. Check spelling or leave the name fields blank to send a connection request.'
-          : 'Member ID matched a Scout, but the First Name did not match their profile. Check spelling or leave the name fields blank to send a connection request.'
-      );
-    }
-
-    isInstantMatch = true;
-  }
-
-  const status: 'active' | 'pending' = isInstantMatch ? 'active' : 'pending';
-  const connectionMethod = isInstantMatch ? 'instant_name_match' : 'member_id_request';
-
-  if (auth.currentUser?.uid) {
-    const meSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-    const me = meSnap.exists() ? meSnap.data() : null;
-    if (!me?.firstName?.trim() || !me?.lastName?.trim() || !me?.memberId?.trim()) {
-      throw new Error('Counselor full name and Scouting America Member ID are required before sending a request to a Scout.');
-    }
-  }
   const docRef = await addDoc(collection(db, 'counselorConnections'), {
     scoutUid: scout.uid,
     scoutName: scoutFullName,
@@ -167,21 +155,32 @@ export async function connectOrRequestScout(params: {
     updatedAt: serverTimestamp(),
   });
 
-  // Notify the Scout in their Inbox
+  // Create Inbox connection request for the Scout to approve/decline
   try {
-    await addDoc(collection(db, 'inboxNotifications'), {
-      recipientUid: scout.uid,
-      type: isInstantMatch ? 'connection_accepted' : 'connection_request',
-      title: isInstantMatch
-        ? 'Merit Badge Counselor Connected'
-        : 'New Merit Badge Counselor Request',
-      body: isInstantMatch
-        ? `${params.counselorName} connected with you as your Merit Badge Counselor using your Member ID & name.`
-        : `${params.counselorName} requested to connect with you as your Merit Badge Counselor (Member ID #${cleanMemberId}).`,
-      connectionId: docRef.id,
+    await addDoc(collection(db, 'connectionRequests'), {
+      type: 'counselor_request',
+      fromUid: params.counselorUid,
+      fromName: params.counselorName || 'Merit Badge Counselor',
+      fromEmail: (params.counselorEmail || '').trim().toLowerCase(),
+      fromMemberId: (params.counselorMemberId || '').trim(),
+      toUid: scout.uid,
       scoutUid: scout.uid,
-      actorName: params.counselorName || 'Merit Badge Counselor',
-      actorRoleLabel: 'Counselor',
+      scoutMemberId: cleanMemberId,
+      connectionId: docRef.id,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking request mirror
+  }
+
+  // Notify the Scout in their Inbox notifications
+  try {
+    await addDoc(collection(db, 'notifications'), {
+      recipientUid: scout.uid,
+      type: 'connection_request',
+      title: 'New Merit Badge Counselor Request',
+      message: `${params.counselorName || 'A Merit Badge Counselor'} requested to connect with you as your Merit Badge Counselor.`,
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -191,7 +190,7 @@ export async function connectOrRequestScout(params: {
 
   return {
     status,
-    scoutName: scoutFullName,
+    scoutName: '',
     connectionId: docRef.id,
   };
 }
