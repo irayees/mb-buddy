@@ -308,7 +308,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
           </p>
 
           {!hasRequiredCounselorCredentials && (
-        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <div className="mt-4 mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
           <p className="font-semibold">
             Required Before Sending Scout Requests
           </p>
