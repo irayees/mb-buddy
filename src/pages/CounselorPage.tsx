@@ -82,6 +82,8 @@ export function CounselorPage() {
     (profile as any)?.isAdmin === true ||
     auth.currentUser?.email?.toLowerCase() === 'admin@mb-buddy.web.app'
   );
+  const [adminRoleView, setAdminRoleView] = useState<'counselor' | 'parent' | 'other'>('counselor');
+  const effectivePageRole: 'counselor' | 'parent' | 'other' | 'scout' = isAdminUser ? adminRoleView : ((profile?.role as any) || 'scout');
   const isCounselorRole = isAdminUser || (profile?.role === 'counselor');
 
   // Add Scout form state
@@ -317,8 +319,27 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
               <span>Two-Deep Leadership & Counselor Workspace</span>
             </div>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-              {isCounselorRole ? 'Merit Badge Counselor Dashboard' : 'Counselor & Two-Deep Connections'}
+              {effectivePageRole === 'counselor' ? 'Merit Badge Counselor Dashboard' : effectivePageRole === 'parent' ? 'Parent & Guardian Oversight' : effectivePageRole === 'other' ? 'Unit & Adult Leader Oversight' : 'My Counselors & Two-Deep Connections'}
             </h1>
+            {isAdminUser && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-medium text-slate-500">Viewing as:</span>
+                {(['counselor', 'parent', 'other'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setAdminRoleView(r)}
+                    className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                      adminRoleView === r
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {r === 'counselor' ? 'Counselor' : r === 'parent' ? 'Parent' : 'Adult Leader'}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="mt-1 text-sm text-slate-600">
               Connect with Scouts via Scouting America Member ID, copy a Parent or Unit Leader onto the thread for Two-Deep Leadership, and review badge progress.
             </p>
@@ -343,7 +364,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
       </div>
 
       {/* Add a Scout Form (Shown for Counselors or any user managing Scouts) */}
-      {(isCounselorRole || myCounselorConnections.length > 0) && (
+      {effectivePageRole === 'counselor' && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-emerald-700" />
@@ -482,7 +503,7 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
       )}
 
       {/* Counselor's Managed Scouts Roster */}
-      {(isCounselorRole || myCounselorConnections.length > 0) && (
+      {effectivePageRole === 'counselor' && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">

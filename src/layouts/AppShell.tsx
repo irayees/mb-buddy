@@ -49,7 +49,16 @@ export function AppShell() {
   const showAdminTab = isAdmin && effectiveRole === 'admin';
   const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = [
     ...NAV_ITEMS,
-    ...(showCounselorTab ? [{ to: '/counselor', label: 'Counselor', icon: UserCheck }] : []),
+    ...(showCounselorTab ? [{
+      to: '/counselor',
+      label:
+        profile?.role === 'parent'
+          ? 'Parent Hub'
+          : profile?.role === 'other'
+          ? 'Unit Leader'
+          : 'Counselor',
+      icon: UserCheck,
+    }] : []),
     ...(showAdminTab ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
   ];
   return (
