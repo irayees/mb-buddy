@@ -34,6 +34,7 @@ import {
 import type { CounselorConnection, ScoutProfile } from '../types/user';
 
 export function CounselorPage() {
+  const { isAdmin: isAdminHook } = useIsAdmin();
   const [user, setUser] = useState<User | null>(() => getAuth().currentUser);
   const [profile, setProfile] = useState<Partial<ScoutProfile> | null>(null);
 
@@ -794,7 +795,10 @@ export function CounselorPage() {
                     </div>
                     {scoutBadges.map((b) => {
                       const active = activeInspectedBadge?.badgeId === b.badgeId;
-                      return (
+                      
+  const isAdminUser = Boolean(isAdminHook || profile?.role === 'admin' || (profile as any)?.isAdmin === true);
+
+  return (
                         <button
                           key={b.badgeId}
                           type="button"
