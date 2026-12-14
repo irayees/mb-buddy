@@ -28,7 +28,7 @@ function AuthenticatedRoutes() {
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/share/')) {
     return <SharedWorkbookPage />;
   }
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+  if (!user && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
     return <AdminDashboardPage />;
   }
   if (!user) {
@@ -41,7 +41,7 @@ function AuthenticatedRoutes() {
 
   return (
     <Routes>
-        <Route path="/admin" element={<AdminDashboardPage />} />
+        <Route path="/admin" element={<AdminDashboardPage embedded />} />
         <Route path="/share/:shareId" element={<SharedWorkbookPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage profile={profile} />} />
