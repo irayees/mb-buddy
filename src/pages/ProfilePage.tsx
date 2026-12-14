@@ -58,7 +58,6 @@ export function ProfilePage({
           </label>
           <label className="block text-sm font-medium text-slate-700">Last name <span className="text-slate-400 font-normal">(optional)</span><input
               type="text"
-              required
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
