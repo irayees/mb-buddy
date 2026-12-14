@@ -59,16 +59,7 @@ export function LibraryPage() {
                   Digital Resource Guide <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
-              {badge.scoutShopUrl && (
-                <a
-                  href={badge.scoutShopUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  Scout Shop <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+              
             </div>
           </section>
         ))}
