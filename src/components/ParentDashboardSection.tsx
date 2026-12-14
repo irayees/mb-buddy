@@ -1,192 +1,283 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  ConnectionRequest,
-  respondToConnectionRequest,
-  sendParentLinkRequest,
-  subscribeToUserRequests,
-} from '../lib/connections';
+  addDoc,
+  collection,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  where,
+} from 'firebase/firestore';
+import { Users, UserPlus, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
+import { db } from '../firebase/config';
 
-interface ParentDashboardSectionProps {
-  uid: string;
+export interface ParentDashboardSectionProps {
+  parentUid: string;
   parentName: string;
-  parentEmail?: string;
+  parentEmail: string;
   parentMemberId?: string;
 }
 
 export const ParentDashboardSection: React.FC<ParentDashboardSectionProps> = ({
-  uid,
+  parentUid,
   parentName,
   parentEmail,
-  parentMemberId,
 }) => {
-  const [childMemberId, setChildMemberId] = useState('');
-  const [childNameHint, setChildNameHint] = useState('');
-  const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [requests, setRequests] = useState<ConnectionRequest[]>([]);
+  const [linkedConnections, setLinkedConnections] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showLinkForm, setShowLinkForm] = useState(false);
+  const [scoutMemberId, setScoutMemberId] = useState('');
+  const [scoutFirstName, setScoutFirstName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    return subscribeToUserRequests(uid, (all) => {
-      setRequests(all.filter((r) => r.type === 'parent_child_link'));
-    });
-  }, [uid]);
-
-  const handleLinkChild = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSending(true);
-    setFeedback(null);
-    try {
-      await sendParentLinkRequest({
-        parentUid: uid,
-        parentName,
-        parentEmail,
-        parentMemberId,
-        childMemberId,
-        childNameHint,
-      });
-      setChildMemberId('');
-      setChildNameHint('');
-      setFeedback({
-        type: 'ok',
-        text: 'Link request sent! Your child must accept the connection request in their Inbox before accounts are linked.',
-      });
-    } catch (err: any) {
-      setFeedback({ type: 'err', text: err?.message || 'Unable to send link request.' });
-    } finally {
-      setSending(false);
+    const normalizedEmail = (parentEmail || '').trim().toLowerCase();
+    if (!normalizedEmail && !parentUid) {
+      setLinkedConnections([]);
+      setLoading(false);
+      return;
     }
-  };
 
-  const linkedChildren = requests.filter((r) => r.status === 'accepted');
-  const pendingRequests = requests.filter((r) => r.status === 'pending');
+    const q = normalizedEmail
+      ? query(
+          collection(db, 'counselorConnections'),
+          where('coAdultEmails', 'array-contains', normalizedEmail)
+        )
+      : query(
+          collection(db, 'counselorConnections'),
+          where('parentUid', '==', parentUid)
+        );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setLinkedConnections(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+      },
+      () => {
+        setLoading(false);
+      }
+    );
+
+    return () => unsub();
+  }, [parentUid, parentEmail]);
+
+  async function handleLinkChild(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    const cleanId = scoutMemberId.trim();
+    if (!cleanId) {
+      setError('Please enter your Scout’s Scouting America Member ID.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const usersSnap = await getDocs(
+        query(collection(db, 'users'), where('memberId', '==', cleanId))
+      );
+
+      if (usersSnap.empty) {
+        setError(
+          `No Scout account found with Member ID #${cleanId}. Have your Scout add their Member ID on their Profile page first.`
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      const scoutDoc = usersSnap.docs[0];
+      const scoutData = scoutDoc.data();
+      const scoutFullName =
+        [scoutData.firstName, scoutData.lastName].filter(Boolean).join(' ').trim() ||
+        scoutFirstName.trim() ||
+        'Scout';
+
+      await addDoc(collection(db, 'connectionRequests'), {
+        type: 'parent_link',
+        fromUid: parentUid,
+        fromName: parentName || parentEmail || 'Parent / Guardian',
+        fromEmail: (parentEmail || '').trim().toLowerCase(),
+        toUid: scoutDoc.id,
+        scoutUid: scoutDoc.id,
+        scoutName: scoutFullName,
+        scoutMemberId: cleanId,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
+
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: scoutDoc.id,
+        type: 'parent_link_request',
+        title: 'Parent / Guardian Link Request',
+        message: `${parentName || parentEmail || 'A Parent/Guardian'} requested to link as your parent/guardian.`,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      setSuccess(
+        `Link request sent to ${scoutFullName} (Member ID #${cleanId}). Once approved, their merit badge threads will appear here.`
+      );
+      setScoutMemberId('');
+      setScoutFirstName('');
+      setShowLinkForm(false);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to send link request.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <span className="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-          Parent / Guardian Workspace
-        </span>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">Parent &amp; Guardian Portal</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Link your child’s Scout account using their Scouting America Member ID so you can stay copied on Two-Deep Leadership merit badge threads and follow their progress.
-        </p>
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Linked Scouts &amp; Two-Deep Threads</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Monitor your child’s merit badge progress and Counselor conversations under Two-Deep Leadership.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowLinkForm((prev) => !prev);
+            setError(null);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+        >
+          <UserPlus className="h-4 w-4" />
+          <span>Link a Scout</span>
+        </button>
       </div>
 
-      <form onSubmit={handleLinkChild} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <h2 className="text-lg font-semibold text-slate-900">Link Child</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Enter your child’s Scouting America Member ID to send a parent link request. Your child must accept the request from their Inbox to complete the connection.
-        </p>
-
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">
-              Child’s Scouting America Member ID *
-            </label>
-            <input
-              type="text"
-              required
-              value={childMemberId}
-              onChange={(e) => setChildMemberId(e.target.value)}
-              placeholder="e.g., 137482910"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">
-              Child’s Name (Optional)
-            </label>
-            <input
-              type="text"
-              value={childNameHint}
-              onChange={(e) => setChildNameHint(e.target.value)}
-              placeholder="e.g., Jordan Smith"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {feedback && (
-          <p className={`mt-3 text-sm font-medium ${feedback.type === 'ok' ? 'text-emerald-700' : 'text-red-600'}`}>
-            {feedback.text}
-          </p>
-        )}
-
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <Link to="/inbox?tab=requests" className="text-sm font-medium text-emerald-700 hover:underline">
-            View all requests in Inbox →
-          </Link>
-          <button
-            type="submit"
-            disabled={sending}
-            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-          >
-            {sending ? 'Sending Request...' : 'Send Link Child Request'}
-          </button>
-        </div>
-      </form>
-
-      {pendingRequests.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5">
-          <h3 className="text-sm font-semibold text-amber-950">
-            Pending Child Link Requests ({pendingRequests.length})
-          </h3>
-          <div className="mt-3 space-y-2">
-            {pendingRequests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-4 py-3 text-sm"
-              >
-                <div>
-                  <span className="font-semibold text-slate-900">{req.toName}</span>{' '}
-                  <span className="text-slate-500">(Member ID: {req.toMemberId || '—'})</span>
-                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                    Awaiting Scout Acceptance
-                  </span>
-                </div>
-                {req.fromUid === uid && (
-                  <button
-                    type="button"
-                    onClick={() => respondToConnectionRequest(req, 'cancelled')}
-                    className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Cancel Request
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+      {success && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {success}
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <h3 className="text-lg font-semibold text-slate-900">Linked Children ({linkedChildren.length})</h3>
-        {linkedChildren.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">
-            No children linked yet. Use the Link Child form above and have your child accept the request in their Inbox.
-          </p>
-        ) : (
-          <div className="mt-3 divide-y divide-slate-100">
-            {linkedChildren.map((child) => {
-              const childUid = child.fromUid === uid ? child.toUid : child.fromUid;
-              const childName = child.fromUid === uid ? child.toName : child.fromName;
-              const memberId = child.fromUid === uid ? child.toMemberId : child.fromMemberId;
-              return (
-                <div key={child.id} className="flex items-center justify-between py-3">
-                  <div>
-                    <p className="font-semibold text-slate-900">{childName}</p>
-                    <p className="text-xs text-slate-500">Member ID: {memberId || 'Verified'}</p>
-                  </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                    Linked ({childUid.slice(0, 6)}…)
-                  </span>
-                </div>
-              );
-            })}
+      {showLinkForm && (
+        <form
+          onSubmit={handleLinkChild}
+          className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+        >
+          <div className="text-xs font-semibold text-slate-800">Link Your Child’s Account</div>
+          {error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {error}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Scout’s Scouting America Member ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={scoutMemberId}
+                onChange={(e) => setScoutMemberId(e.target.value)}
+                placeholder="e.g., 137482910"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Scout First Name <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={scoutFirstName}
+                onChange={(e) => setScoutFirstName(e.target.value)}
+                placeholder="e.g., Alex"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
           </div>
-        )}
-      </div>
-    </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowLinkForm(false)}
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-xl bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {submitting ? 'Sending Request...' : 'Send Link Request'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Loading linked Scouts...
+        </div>
+      ) : linkedConnections.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center">
+          <Users className="mx-auto h-9 w-9 text-slate-400" />
+          <h3 className="mt-2.5 text-sm font-bold text-slate-900">No Scouts linked yet</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+            Link your child using their Scouting America Member ID, or ask their Merit Badge Counselor to copy your email onto their badge workbook thread.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLinkForm(true);
+              setError(null);
+            }}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+          >
+            <UserPlus className="h-4 w-4" />
+            <span>Link Child</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {linkedConnections.map((conn) => (
+            <div
+              key={conn.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900">
+                    {conn.scoutName || 'Connected Scout'}
+                  </span>
+                  {conn.scoutMemberId && (
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      ID #{conn.scoutMemberId}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Counselor: <span className="font-medium text-slate-700">{conn.counselorName || 'Assigned Counselor'}</span>
+                  {conn.badgeName ? ` • Badge: ${conn.badgeName}` : ''}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                {conn.status === 'active' ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Two-Deep Active
+                  </>
+                ) : (
+                  <>
+                    <Clock className="h-3.5 w-3.5" /> Pending Approval
+                  </>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 };

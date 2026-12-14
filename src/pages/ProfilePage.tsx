@@ -1,126 +1,281 @@
-import { useAdminRolePreview } from '../contexts/AdminRolePreviewContext';
-import { useIsAdmin } from '../hooks/useIsAdmin';
-import { USER_ROLE_OPTIONS, type UserRole } from '../types/user';
+import React, { useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { CheckCircle2, LogOut, ShieldCheck, User } from 'lucide-react';
+import { auth, db } from '../firebase/config';
 import { CouncilAutocomplete } from '../components/CouncilAutocomplete';
-import { useState } from 'react';
-import { Scale, ShieldCheck, Copy, Check } from 'lucide-react';
-import { signOutUser } from '../services/authService';
-import { saveScoutProfile } from '../services/profileService';
-import { ScoutProfile } from '../types/user';
-import { LegalModal } from '../components/LegalModal';
+import { useIsAdmin } from '../hooks/useIsAdmin';
+import type { ScoutProfile, UserRole } from '../types/user';
+
+export interface ProfilePageProps {
+  onSaved?: () => void | Promise<void>;
+  profile?: ScoutProfile | null;
+  onComplete?: () => void | Promise<void>;
+  onUpdate?: () => void | Promise<void>;
+}
+
+const ROLE_OPTIONS: Array<{
+  value: UserRole;
+  title: string;
+  subtitle: string;
+  adminOnly?: boolean;
+}> = [
+  { value: 'admin', title: 'Admin', subtitle: 'Full Platform Access', adminOnly: true },
+  { value: 'scout', title: 'Scout', subtitle: 'Scout' },
+  { value: 'counselor', title: 'Counselor', subtitle: 'Merit Badge Counselor' },
+  { value: 'parent', title: 'Parent', subtitle: 'Parent / Guardian' },
+  { value: 'other', title: 'Adult Leader', subtitle: 'Other Adult Leader' },
+];
+
+function formatRoleLabel(role: UserRole): string {
+  switch (role) {
+    case 'admin':
+      return 'Admin';
+    case 'counselor':
+      return 'Merit Badge Counselor';
+    case 'parent':
+      return 'Parent / Guardian';
+    case 'other':
+      return 'Adult Leader';
+    default:
+      return 'Scout';
+  }
+}
 
 export function ProfilePage({
-  profile,
+  profile: propProfile,
   onSaved,
-}: {
-  profile: ScoutProfile;
-  onSaved: () => Promise<void>;
-}) {
+  onComplete,
+  onUpdate,
+}: ProfilePageProps) {
   const { isAdmin } = useIsAdmin();
-  const { previewRole, setPreviewRole } = useAdminRolePreview();
-  const [firstName, setFirstName] = useState(profile.firstName);
-  const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
-  const [confirmRoleModalOpen, setConfirmRoleModalOpen] = useState(false);
-  const currentSavedRole = ((profile as any)?.role as UserRole) || 'scout';
-  const activeRole = isAdmin ? (previewRole === 'admin' ? 'admin' : previewRole) : role;
-  const [copiedMemberId, setCopiedMemberId] = useState(false);
-  const [lastName, setLastName] = useState(profile.lastName ?? '');
-  const [troopNumber, setTroopNumber] = useState(profile.troopNumber ?? '');
-  const [council, setCouncil] = useState(profile.council ?? '');
-  const [memberId, setMemberId] = useState(profile.memberId ?? '');
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
+  const [liveProfile, setLiveProfile] = useState<ScoutProfile | null>(propProfile ?? null);
+  const [uid, setUid] = useState<string | null>(propProfile?.uid ?? auth.currentUser?.uid ?? null);
+  const [email, setEmail] = useState<string>(propProfile?.email ?? auth.currentUser?.email ?? '');
 
-  const handleSave = async (e: React.FormEvent) => {
-    const savedRole = String((profile as any)?.role || 'scout');
-    if (role !== currentSavedRole && !confirmRoleModalOpen) {
+  const profile = liveProfile ?? propProfile ?? null;
+
+  const [firstName, setFirstName] = useState<string>(profile?.firstName ?? '');
+  const [lastName, setLastName] = useState<string>(profile?.lastName ?? '');
+  const [troopNumber, setTroopNumber] = useState<string>(profile?.troopNumber ?? '');
+  const [council, setCouncil] = useState<string>(profile?.council ?? '');
+  const [memberId, setMemberId] = useState<string>(profile?.memberId ?? '');
+  const [role, setRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
+  const [savedRole, setSavedRole] = useState<UserRole>((profile?.role as UserRole) || 'scout');
+
+  const [initializedUid, setInitializedUid] = useState<string | null>(null);
+  const [confirmRoleModalOpen, setConfirmRoleModalOpen] = useState(false);
+  const [roleValidationError, setRoleValidationError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUid(u?.uid ?? null);
+      if (u?.email) setEmail(u.email);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!uid) return;
+    const unsub = onSnapshot(doc(db, 'users', uid), (snap) => {
+      if (snap.exists()) {
+        setLiveProfile({ uid: snap.id, ...(snap.data() as any) });
+      }
+    });
+    return () => unsub();
+  }, [uid]);
+
+  // Populate form fields once when the user's profile loads so in-progress edits
+  // and the role confirmation modal are never overwritten mid-edit.
+  useEffect(() => {
+    const activeUid = profile?.uid || uid;
+    if (!activeUid || !profile || initializedUid === activeUid) return;
+
+    setFirstName(profile.firstName ?? '');
+    setLastName(profile.lastName ?? '');
+    setTroopNumber(profile.troopNumber ?? '');
+    setCouncil(profile.council ?? '');
+    setMemberId(profile.memberId ?? '');
+    const initialRole = (profile.role as UserRole) || 'scout';
+    setRole(initialRole);
+    setSavedRole(initialRole);
+    setInitializedUid(activeUid);
+  }, [profile, uid, initializedUid]);
+
+  const visibleRoleOptions = ROLE_OPTIONS.filter(
+    (opt) => !opt.adminOnly || isAdmin || savedRole === 'admin'
+  );
+
+  async function executeProfileSave(targetRole: UserRole) {
+    const targetUid = uid || profile?.uid || auth.currentUser?.uid;
+    if (!targetUid) {
+      setRoleValidationError('You must be signed in to save profile changes.');
+      return;
+    }
+
+    setRoleValidationError(null);
+    setSaving(true);
+    setSaved(false);
+
+    try {
+      const keepAdmin = isAdmin || targetRole === 'admin';
+      await setDoc(
+        doc(db, 'users', targetUid),
+        {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          troopNumber: troopNumber.trim(),
+          council: council.trim(),
+          memberId: memberId.trim(),
+          role: targetRole,
+          isAdmin: keepAdmin,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      setRole(targetRole);
+      setSavedRole(targetRole);
+      setConfirmRoleModalOpen(false);
+      setSaved(true);
+
+      if (typeof onSaved === 'function') await onSaved();
+      if (typeof onComplete === 'function') await onComplete();
+      if (typeof onUpdate === 'function') await onUpdate();
+    } catch (err: any) {
+      setRoleValidationError(err?.message || 'Failed to save profile changes.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSaveClick() {
+    setRoleValidationError(null);
+    setSaved(false);
+
+    if (role === 'counselor') {
+      if (!firstName.trim() || !lastName.trim()) {
+        setRoleValidationError(
+          'First Name and Last Name are required to set your account type to Merit Badge Counselor.'
+        );
+        return;
+      }
+      if (!memberId.trim()) {
+        setRoleValidationError(
+          'Scouting America Member ID is required to set your account type to Merit Badge Counselor.'
+        );
+        return;
+      }
+    }
+
+    if (role !== savedRole) {
       setConfirmRoleModalOpen(true);
       return;
     }
-    setConfirmRoleModalOpen(false);
-    e.preventDefault();
-    setStatus('saving');
-    await saveScoutProfile(profile.uid, {
-      firstName: firstName.trim(),
-        role: isAdmin ? 'admin' : role,
-        isAdmin: isAdmin || profile?.isAdmin === true ? true : undefined,
-        isHiddenAdmin: isAdmin || profile?.isHiddenAdmin === true ? true : false,
-        memberId: (memberId ?? '').trim() || undefined,
-      lastName: (lastName ?? '').trim() || undefined,
-      troopNumber: (troopNumber ?? '').trim() || undefined,
-      council: council.trim() || undefined,
-    });
-    await onSaved();
-    setStatus('saved');
-  };
+
+    void executeProfileSave(role);
+  }
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-bold text-slate-900">Profile</h1>
-        <p className="text-sm text-slate-600 mt-1">{profile.email}</p>
-      </header>
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <User className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Account &amp; Scouting Profile</h1>
+              <p className="text-xs text-slate-500">{email || profile?.email || 'Signed-in member'}</p>
+            </div>
+          </div>
 
-      <form
-        onSubmit={handleSave}
-        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
-      >
+          <button
+            type="button"
+            onClick={() => void signOut(auth)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveClick();
+          }}
+          className="mt-6 space-y-5"
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="firstName" className="block text-sm font-medium text-slate-700">
+                First name
+              </label>
+              <input
+                id="firstName"
+                type="text"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                placeholder="First name"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="lastName" className="block text-sm font-medium text-slate-700">
+                Last name{' '}
+                <span className="font-normal text-slate-400">
+                  {role === 'counselor' ? '(required for Counselors)' : '(optional)'}
+                </span>
+              </label>
+              <input
+                id="lastName"
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="Last name"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              />
+            </div>
+          </div>
+
           <div>
             <div className="flex items-center justify-between">
-              <label className="block text-sm font-medium text-slate-700">
-                Account Role
-              </label>
-              {isAdmin && (
-                <span className="text-xs font-medium text-emerald-700">
-                  Admin Role Switcher
-                </span>
+              <label className="block text-sm font-medium text-slate-700">Account Role</label>
+              {(isAdmin || savedRole === 'admin') && (
+                <span className="text-xs font-semibold text-emerald-700">Admin Role Switcher</span>
               )}
             </div>
+
             <div
               className={`mt-2 grid grid-cols-1 gap-2.5 ${
-                isAdmin ? 'sm:grid-cols-2 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-4'
+                visibleRoleOptions.length >= 5
+                  ? 'sm:grid-cols-2 lg:grid-cols-5'
+                  : 'sm:grid-cols-2 lg:grid-cols-4'
               }`}
             >
-              {(isAdmin
-                ? [
-                    { value: 'admin', label: 'Admin', desc: 'Full Platform Access' },
-                    { value: 'scout', label: 'Scout', desc: 'Scout' },
-                    { value: 'counselor', label: 'Counselor', desc: 'Merit Badge Counselor' },
-                    { value: 'parent', label: 'Parent', desc: 'Parent / Guardian' },
-                    { value: 'other', label: 'Adult Leader', desc: 'Other Adult Leader' },
-                  ]
-                : [
-                    { value: 'scout', label: 'Scout', desc: 'Scout' },
-                    { value: 'counselor', label: 'Counselor', desc: 'Merit Badge Counselor' },
-                    { value: 'parent', label: 'Parent', desc: 'Parent / Guardian' },
-                    { value: 'other', label: 'Adult Leader', desc: 'Other Adult Leader' },
-                  ]
-              ).map((item) => {
-                const activeRole = isAdmin ? previewRole || 'admin' : role;
-                const isSelected = activeRole === item.value;
+              {visibleRoleOptions.map((option) => {
+                const selected = role === option.value;
                 return (
                   <button
-                    key={item.value}
+                    key={option.value}
                     type="button"
                     onClick={() => {
-                      if (isAdmin) {
-                        if (item.value === 'admin') {
-                          setPreviewRole('admin');
-                        } else {
-                          setPreviewRole(item.value as UserRole);
-                        }
-                      } else {
-                        setRole(item.value as UserRole);
-                      }
+                      setRole(option.value);
+                      setRoleValidationError(null);
+                      setSaved(false);
                     }}
-                    className={`rounded-xl border p-3 text-left transition-all ${
-                      isSelected
+                    className={`rounded-xl border p-3.5 text-left transition ${
+                      selected
                         ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-slate-900">{item.label}</div>
-                    <div className="mt-0.5 text-xs text-slate-500">{item.desc}</div>
+                    <div className="text-sm font-bold text-slate-900">{option.title}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">{option.subtitle}</div>
                   </button>
                 );
               })}
@@ -128,127 +283,109 @@ export function ProfilePage({
           </div>
 
           <div>
-            <label htmlFor="profile-member-id" className="block text-sm font-medium text-slate-700">
-              Scouting America Member ID {role === 'counselor' ? <span className="text-rose-600">*</span> : <span className="text-slate-400">(optional)</span>}</label>
-            
-          </div>
-        
-
-        <label className="block text-sm font-medium text-slate-700">Troop number <span className="text-slate-400 font-normal">(optional)</span><input
-            type="text"
-            value={troopNumber}
-            onChange={(e) => setTroopNumber(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-          />
-        </label>
-
-        <label className="block text-sm font-medium text-slate-700">
-          Council <span className="text-slate-400 font-normal">(optional)</span>
-          <CouncilAutocomplete
-              id="council"
-              value={council}
-              onChange={setCouncil}
-              placeholder="Type council name or state (e.g., Silicon Valley Monterey Bay)"
+            <label htmlFor="memberId" className="block text-sm font-medium text-slate-700">
+              Scouting America Member ID{' '}
+              <span className="font-normal text-slate-400">
+                {role === 'counselor' ? '(required for Merit Badge Counselors)' : '(optional)'}
+              </span>
+            </label>
+            <input
+              id="memberId"
+              type="text"
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              placeholder="e.g., 137482910"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
             />
-        </label>
-
-        <label className="block text-sm font-medium text-slate-700">
-           Member ID <span className="text-slate-400 font-normal">(optional)</span>
-          <input
-            type="text"
-            value={memberId}
-            onChange={(e) => setMemberId(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
-          />
-        </label>
-
-        <div className="flex items-center justify-between pt-2">
-          <button
-            type="submit"
-            disabled={status === 'saving'}
-            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
-          >
-            {status === 'saving' ? 'Saving…' : 'Save Changes'}
-          </button>
-          {status === 'saved' && <span className="text-xs font-medium text-emerald-700">Saved ✓</span>}
-        </div>
-      </form>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-sm font-bold text-slate-900">
-            Guide to Advancement, Youth Protection & Legal Policies
-          </h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            This app follows Scouting America's Guide to Advancement (Section 7.0.0.0) and Youth Protection two-adult communication standards. Only your registered Merit Badge Counselor may test and sign off on official requirements.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => setLegalModal('terms')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-          >
-            <Scale className="h-3.5 w-3.5 text-emerald-700" />
-            Terms of Use & Advancement Rules
-          </button>
-          <button
-            type="button"
-            onClick={() => setLegalModal('privacy')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-            Privacy Policy & Youth Safety
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-          <div className="text-xs text-slate-500">
-            Merit Badge Buddy v1.1.0 • Independent Scout utility (not affiliated with Scouting America)
           </div>
-          <button
-            type="button"
-            onClick={() => signOutUser()}
-            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 shrink-0 ml-4"
-          >
-            Sign Out
-          </button>
-        </div>
+
+          <div>
+            <label htmlFor="troopNumber" className="block text-sm font-medium text-slate-700">
+              Troop number <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              id="troopNumber"
+              type="text"
+              value={troopNumber}
+              onChange={(e) => setTroopNumber(e.target.value)}
+              placeholder="e.g., 101"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="council" className="block text-sm font-medium text-slate-700">
+              Council <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <div className="mt-1.5">
+              <CouncilAutocomplete
+                id="council"
+                value={council}
+                onChange={setCouncil}
+                placeholder="Type council name or state (e.g., Silicon Valley Monterey Bay)"
+              />
+            </div>
+          </div>
+
+          {roleValidationError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+              {roleValidationError}
+            </div>
+          )}
+
+          {saved && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+              <span>Profile changes saved.</span>
+            </div>
+          )}
+
+          <div className="pt-1">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveClick}
+              className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white shadow-2xs hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
       </div>
 
-      {legalModal && <LegalModal mode={legalModal} onClose={() => setLegalModal(null)} />}
-    
+      <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-500">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+        <p>
+          Merit Badge Buddy is an independent companion workbook tool and follows Scouting America&apos;s Guide to Advancement.
+        </p>
+      </div>
+
       {confirmRoleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
             <h3 className="text-lg font-bold text-slate-900">Confirm Account Type Change</h3>
             <p className="mt-2 text-sm text-slate-600">
-              You are switching your account role from{' '}
-              <span className="font-semibold capitalize text-slate-900">
-                {currentSavedRole === 'other' ? 'Adult Leader' : currentSavedRole}
-              </span>{' '}
-              to{' '}
-              <span className="font-semibold capitalize text-emerald-700">
-                {role === 'other' ? 'Adult Leader' : role}
-              </span>
-              .
+              Are you sure you want to switch your account type from{' '}
+              <span className="font-semibold text-slate-900">{formatRoleLabel(savedRole)}</span> to{' '}
+              <span className="font-semibold text-emerald-700">{formatRoleLabel(role)}</span>?
             </p>
             {role === 'counselor' && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                Merit Badge Counselors must provide their First Name, Last Name, and Scouting America Member ID to connect with Scouts.
+                As a Merit Badge Counselor, you will select the badges you counsel and connect with Scouts using their Scouting America Member ID.
               </div>
             )}
-            {currentSavedRole === 'admin' && role !== 'admin' && (
-              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                Switching away from Admin removes administrative dashboard access until restored.
+            {roleValidationError && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {roleValidationError}
               </div>
             )}
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => {
-                  setRole(currentSavedRole);
+                  setRole(savedRole);
+                  setRoleValidationError(null);
                   setConfirmRoleModalOpen(false);
                 }}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -257,23 +394,16 @@ export function ProfilePage({
               </button>
               <button
                 type="button"
-                onClick={(e) => {
-                  const form = document.querySelector('form');
-                  if (form) {
-                    form.requestSubmit();
-                  } else {
-                    setConfirmRoleModalOpen(false);
-                  }
-                }}
-                className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                disabled={saving}
+                onClick={() => void executeProfileSave(role)}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
-                Confirm &amp; Save Role
+                {saving ? 'Saving...' : 'Confirm & Save'}
               </button>
             </div>
           </div>
         </div>
       )}
-</div>
+    </div>
   );
-
-      setRole((profile.role as UserRole) || 'scout');}
+}

@@ -1,29 +1,101 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { ShieldCheck, Clock, BookOpen } from 'lucide-react';
+import { db } from '../firebase/config';
 
-export const AdultLeaderDashboardSection: React.FC = () => {
+export interface AdultLeaderDashboardSectionProps {
+  leaderUid: string;
+  leaderName: string;
+  leaderEmail: string;
+}
+
+export const AdultLeaderDashboardSection: React.FC<AdultLeaderDashboardSectionProps> = ({
+  leaderEmail,
+}) => {
+  const [sharedWorkbooks, setSharedWorkbooks] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const normalizedEmail = (leaderEmail || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+      setSharedWorkbooks([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'counselorConnections'),
+      where('coAdultEmails', 'array-contains', normalizedEmail)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setSharedWorkbooks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+      },
+      () => {
+        setLoading(false);
+      }
+    );
+
+    return () => unsub();
+  }, [leaderEmail]);
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <span className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-          Unit / Adult Leader Workspace
-        </span>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">Adult Leader Portal</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          As a Unit Leader (Scoutmaster, Assistant Scoutmaster, or Committee Member), you participate in Two-Deep Leadership threads when copied by Scouts or Merit Badge Counselors.
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-slate-900">Two-Deep Leadership Workbooks</h2>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Workbooks where a Scout or Merit Badge Counselor has copied you as a Two-Deep adult participant.
         </p>
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          Only registered Merit Badge Counselors linked by a Scout inside a specific merit badge workbook can counsel and sign off on that merit badge. If you also serve as a Merit Badge Counselor, update your account type in your Profile.
-        </div>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link
-            to="/inbox"
-            className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
-          >
-            Open Inbox &amp; Two-Deep Threads
-          </Link>
-        </div>
       </div>
-    </div>
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Loading shared workbooks...
+        </div>
+      ) : sharedWorkbooks.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center">
+          <BookOpen className="mx-auto h-9 w-9 text-slate-400" />
+          <h3 className="mt-2.5 text-sm font-bold text-slate-900">
+            No workbooks shared with you yet
+          </h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+            Wait to be added to a workbook by a Scout or Merit Badge Counselor. Once your email
+            {leaderEmail ? ` (${leaderEmail})` : ''} is copied onto a merit badge thread for Two-Deep Leadership, it will appear here automatically.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {sharedWorkbooks.map((conn) => (
+            <div
+              key={conn.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
+            >
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {conn.scoutName || 'Scout'} {conn.badgeName ? `— ${conn.badgeName}` : ''}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Counselor: <span className="font-medium text-slate-700">{conn.counselorName || 'Merit Badge Counselor'}</span>
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                {conn.status === 'active' ? (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5" /> Two-Deep Copied
+                  </>
+                ) : (
+                  <>
+                    <Clock className="h-3.5 w-3.5" /> Pending
+                  </>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 };

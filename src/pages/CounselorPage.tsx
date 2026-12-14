@@ -293,20 +293,8 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
   );
 
   const normalizedRole = String((profile as any)?.role || '').toLowerCase();
-  if (!isAdminUser && normalizedRole === 'parent') {
-    const pName = [(profile as any)?.firstName, (profile as any)?.lastName].filter(Boolean).join(' ') || (profile as any)?.displayName || auth.currentUser?.displayName || 'Parent';
-    return (
-      <ParentDashboardSection
-        uid={auth.currentUser?.uid || ''}
-        parentName={pName}
-        parentEmail={auth.currentUser?.email || (profile as any)?.email}
-        parentMemberId={(profile as any)?.memberId}
-      />
-    );
-  }
-  if (!isAdminUser && (normalizedRole === 'leader' || normalizedRole === 'adult_leader')) {
-    return <AdultLeaderDashboardSection />;
-  }
+  
+  
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
@@ -319,7 +307,13 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
               <span>Two-Deep Leadership & Counselor Workspace</span>
             </div>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-              {effectivePageRole === 'counselor' ? 'Merit Badge Counselor Dashboard' : effectivePageRole === 'parent' ? 'Parent & Guardian Oversight' : effectivePageRole === 'other' ? 'Unit & Adult Leader Oversight' : 'My Counselors & Two-Deep Connections'}
+              {effectivePageRole === 'counselor'
+                ? 'Merit Badge Counselor Dashboard'
+                : effectivePageRole === 'parent'
+                ? 'Parent & Guardian Oversight'
+                : effectivePageRole === 'other'
+                ? 'Unit & Adult Leader Oversight'
+                : 'My Counselors & Two-Deep Connections'}
             </h1>
             {isAdminUser && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
@@ -340,28 +334,55 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                 ))}
               </div>
             )}
-            <p className="mt-1 text-sm text-slate-600">
-              Connect with Scouts via Scouting America Member ID, copy a Parent or Unit Leader onto the thread for Two-Deep Leadership, and review badge progress.
+            <p className="mt-1.5 text-sm text-slate-600">
+              {effectivePageRole === 'counselor'
+                ? 'Select the merit badges you counsel, connect with Scouts via Scouting America Member ID, and copy a Parent or Unit Leader for Two-Deep Leadership.'
+                : effectivePageRole === 'parent'
+                ? 'Link your child using their Scouting America Member ID and monitor their merit badge threads under Two-Deep Leadership.'
+                : 'View merit badge workbooks where a Scout or Merit Badge Counselor has added you as a Two-Deep adult participant.'}
             </p>
           </div>
         </div>
 
-      {auth.currentUser?.uid && (
-        <CounselorBadgesSelector
-          uid={auth.currentUser.uid}
-          initialSelectedBadges={(profile as any)?.taughtBadges || []}
-          badgeOptions={RESOLVED_BADGE_OPTIONS}
+        {effectivePageRole === 'counselor' && (
+          <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <span className="font-semibold">Two-Deep Leadership Requirement:</span> Counselors can view connected Scout workbooks immediately, but{' '}
+              <span className="font-semibold">commenting and replying on a Scout’s work remains locked</span> until at least one other adult (Parent/Guardian, Scoutmaster, Committee Chair, etc.) is copied onto the thread so they can view it anytime.
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Parent / Guardian Section */}
+      {effectivePageRole === 'parent' && user?.uid && (
+        <ParentDashboardSection
+          parentUid={user.uid}
+          parentName={counselorName}
+          parentEmail={user.email || ''}
+          parentMemberId={profile?.memberId}
         />
       )}
 
-        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <div>
-            <span className="font-semibold">Two-Deep Leadership Requirement:</span> Counselors can view connected Scout workbooks immediately, but{' '}
-            <span className="font-semibold">commenting and replying on a Scout’s work remains locked</span> until at least one other adult (Parent/Guardian, Scoutmaster, Committee Chair, etc.) is copied onto the thread so they can view it anytime.
-          </div>
+      {/* Adult Leader / Other Adult Section */}
+      {effectivePageRole === 'other' && user?.uid && (
+        <AdultLeaderDashboardSection
+          leaderUid={user.uid}
+          leaderName={counselorName}
+          leaderEmail={user.email || ''}
+        />
+      )}
+
+      {/* Merit Badges I Teach (Counselors Only, with clean gap above) */}
+      {effectivePageRole === 'counselor' && user?.uid && (
+        <div className="mt-2">
+          <CounselorBadgesSelector
+            uid={user.uid}
+            badgeOptions={RESOLVED_BADGE_OPTIONS}
+          />
         </div>
-      </div>
+      )}
 
       {/* Add a Scout Form (Shown for Counselors or any user managing Scouts) */}
       {effectivePageRole === 'counselor' && (
