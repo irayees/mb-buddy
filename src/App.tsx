@@ -1,3 +1,4 @@
+import { CounselorPage } from './pages/CounselorPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { SharedWorkbookPage } from './pages/SharedWorkbookPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -50,6 +51,7 @@ function AuthenticatedRoutes() {
         <Route path="/resources" element={<ResourcesPage />} />
         <Route path="/profile" element={<ProfilePage profile={profile} onSaved={refresh} />} />
         <Route path="/admin" element={<AdminDashboardPage embedded />} />
+        <Route path="/counselor" element={<CounselorPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

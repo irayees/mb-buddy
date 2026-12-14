@@ -1,7 +1,11 @@
+import { useEffect, useState } from 'react';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase/config';
 import { PlatformNoticeBanner } from '../components/PlatformNoticeBanner';
 import { useIsAdmin } from '../hooks/useIsAdmin';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, BookOpen, Compass, User, ShieldCheck } from 'lucide-react';
+import { Home, BookOpen, Compass, User, ShieldCheck, UserCheck } from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -12,9 +16,36 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const { isAdmin } = useIsAdmin();
-  const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = isAdmin
-    ? [...NAV_ITEMS, { to: '/admin', label: 'Admin', icon: ShieldCheck }]
-    : [...NAV_ITEMS];
+  const [currentUid, setCurrentUid] = useState<string | null>(() => getAuth().currentUser?.uid ?? null);
+  const [profile, setProfile] = useState<any>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(getAuth(), (u) => {
+      setCurrentUid(u?.uid ?? null);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!currentUid) {
+      setProfile(null);
+      return;
+    }
+    const unsub = onSnapshot(doc(db, 'users', currentUid), (snap) => {
+      setProfile(snap.exists() ? snap.data() : null);
+    });
+    return () => unsub();
+  }, [currentUid]);
+  const showCounselorTab =
+    profile?.role === 'counselor' ||
+    profile?.role === 'parent' ||
+    profile?.role === 'other' ||
+    isAdmin;
+  const resolvedNavItems: Array<{ to: string; label: string; icon: any }> = [
+    ...NAV_ITEMS,
+    ...(showCounselorTab ? [{ to: '/counselor', label: 'Counselor', icon: UserCheck }] : []),
+    ...(isAdmin ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
+  ];
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
       <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 bg-white px-4 py-6">

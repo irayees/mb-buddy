@@ -1,0 +1,789 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Lock,
+  Mail,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase/config';
+import {
+  addCopiedAdultToConnection,
+  CO_ADULT_ROLE_OPTIONS,
+  connectOrRequestScout,
+  fetchScoutProgressDetails,
+  removeConnection,
+  removeCopiedAdultFromConnection,
+  respondToConnectionRequest,
+  subscribeUserConnections,
+  type ScoutBadgeProgressSummary,
+} from '../services/counselorService';
+import type { CounselorConnection, ScoutProfile } from '../types/user';
+
+export function CounselorPage() {
+  const [user, setUser] = useState<User | null>(() => getAuth().currentUser);
+  const [profile, setProfile] = useState<Partial<ScoutProfile> | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(getAuth(), (u) => setUser(u));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setProfile(null);
+      return;
+    }
+    const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+      setProfile(snap.exists() ? (snap.data() as Partial<ScoutProfile>) : null);
+    });
+    return () => unsub();
+  }, [user?.uid]);
+
+  const isCounselorRole = profile?.role === 'counselor';
+
+  // Add Scout form state
+  const [memberIdInput, setMemberIdInput] = useState('');
+  const [firstNameInput, setFirstNameInput] = useState('');
+  const [lastNameInput, setLastNameInput] = useState('');
+  const [submittingAdd, setSubmittingAdd] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addSuccess, setAddSuccess] = useState<string | null>(null);
+
+  // Connections list
+  const [connections, setConnections] = useState<CounselorConnection[]>([]);
+  const [loadingConnections, setLoadingConnections] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Two-Deep Second Adult form per connection
+  const [activeCoAdultConnId, setActiveCoAdultConnId] = useState<string | null>(null);
+  const [coAdultName, setCoAdultName] = useState('');
+  const [coAdultEmail, setCoAdultEmail] = useState('');
+  const [coAdultRole, setCoAdultRole] = useState(CO_ADULT_ROLE_OPTIONS[0]);
+  const [savingCoAdult, setSavingCoAdult] = useState(false);
+  const [coAdultError, setCoAdultError] = useState<string | null>(null);
+
+  // Scout Progress Modal state
+  const [inspectingConnection, setInspectingConnection] = useState<CounselorConnection | null>(null);
+  const [loadingProgress, setLoadingProgress] = useState(false);
+  const [scoutDetailProfile, setScoutDetailProfile] = useState<Partial<ScoutProfile> | null>(null);
+  const [scoutBadges, setScoutBadges] = useState<ScoutBadgeProgressSummary[]>([]);
+  const [selectedBadgeId, setSelectedBadgeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    setLoadingConnections(true);
+    const unsub = subscribeUserConnections(user.uid, user.email, (items) => {
+      setConnections(items);
+      setLoadingConnections(false);
+    });
+    return () => unsub();
+  }, [user?.uid, user?.email]);
+
+  const counselorName = useMemo(() => {
+    return (
+      [profile?.firstName, profile?.lastName].filter(Boolean).join(' ').trim() ||
+      user?.displayName ||
+      user?.email ||
+      'Merit Badge Counselor'
+    );
+  }, [profile?.firstName, profile?.lastName, user?.displayName, user?.email]);
+
+  // Separate connections where current user is the Counselor vs Scout/Copied Adult
+  const myCounselorConnections = useMemo(
+    () => connections.filter((c) => c.counselorUid === user?.uid),
+    [connections, user?.uid]
+  );
+
+  const sharedOrScoutConnections = useMemo(
+    () => connections.filter((c) => c.counselorUid !== user?.uid),
+    [connections, user?.uid]
+  );
+
+  const filteredCounselorConnections = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return myCounselorConnections;
+    return myCounselorConnections.filter(
+      (c) =>
+        (c.scoutName || '').toLowerCase().includes(q) ||
+        (c.scoutMemberId || '').toLowerCase().includes(q) ||
+        (c.coAdults || []).some(
+          (a) => a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q)
+        )
+    );
+  }, [myCounselorConnections, searchQuery]);
+
+  async function handleAddScout(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user?.uid) return;
+    setAddError(null);
+    setAddSuccess(null);
+    setSubmittingAdd(true);
+
+    try {
+      const res = await connectOrRequestScout({
+        counselorUid: user.uid,
+        counselorName,
+        counselorEmail: user.email || '',
+        counselorMemberId: profile?.memberId,
+        memberId: memberIdInput,
+        firstName: firstNameInput,
+        lastName: lastNameInput,
+      });
+
+      if (res.status === 'active') {
+        setAddSuccess(
+          `Connected with ${res.scoutName}! Copy a Parent, Scoutmaster, or Committee Chair onto the thread below to enable commenting.`
+        );
+      } else {
+        setAddSuccess(
+          `Connection request sent to ${res.scoutName} (Member ID #${memberIdInput.trim()}). They can approve it from their Inbox.`
+        );
+      }
+
+      setMemberIdInput('');
+      setFirstNameInput('');
+      setLastNameInput('');
+    } catch (err: any) {
+      setAddError(err?.message || 'Unable to add Scout.');
+    } finally {
+      setSubmittingAdd(false);
+    }
+  }
+
+  async function handleAddCoAdult(e: React.FormEvent, conn: CounselorConnection) {
+    e.preventDefault();
+    if (!user?.uid) return;
+    setCoAdultError(null);
+    setSavingCoAdult(true);
+
+    try {
+      await addCopiedAdultToConnection({
+        connection: conn,
+        adultName: coAdultName,
+        adultEmail: coAdultEmail,
+        roleLabel: coAdultRole,
+        addedByUid: user.uid,
+        addedByName: counselorName,
+      });
+      setCoAdultName('');
+      setCoAdultEmail('');
+      setCoAdultRole(CO_ADULT_ROLE_OPTIONS[0]);
+      setActiveCoAdultConnId(null);
+    } catch (err: any) {
+      setCoAdultError(err?.message || 'Failed to copy second adult onto thread.');
+    } finally {
+      setSavingCoAdult(false);
+    }
+  }
+
+  async function openScoutProgressModal(conn: CounselorConnection) {
+    setInspectingConnection(conn);
+    setLoadingProgress(true);
+    setScoutDetailProfile(null);
+    setScoutBadges([]);
+    setSelectedBadgeId(null);
+
+    try {
+      const details = await fetchScoutProgressDetails(conn.scoutUid);
+      setScoutDetailProfile(details.profile);
+      setScoutBadges(details.badges);
+      if (details.badges.length > 0) {
+        setSelectedBadgeId(details.badges[0].badgeId);
+      }
+    } finally {
+      setLoadingProgress(false);
+    }
+  }
+
+  const activeInspectedBadge = useMemo(
+    () => scoutBadges.find((b) => b.badgeId === selectedBadgeId) || scoutBadges[0] || null,
+    [scoutBadges, selectedBadgeId]
+  );
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 pb-12">
+      {/* Header & Two-Deep Policy Banner */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Two-Deep Leadership & Counselor Workspace</span>
+            </div>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+              {isCounselorRole ? 'Merit Badge Counselor Dashboard' : 'Counselor & Two-Deep Connections'}
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Connect with Scouts via Scouting America Member ID, copy a Parent or Unit Leader onto the thread for Two-Deep Leadership, and review badge progress.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div>
+            <span className="font-semibold">Two-Deep Leadership Requirement:</span> Counselors can view connected Scout workbooks immediately, but{' '}
+            <span className="font-semibold">commenting and replying on a Scout’s work remains locked</span> until at least one other adult (Parent/Guardian, Scoutmaster, Committee Chair, etc.) is copied onto the thread so they can view it anytime.
+          </div>
+        </div>
+      </div>
+
+      {/* Add a Scout Form (Shown for Counselors or any user managing Scouts) */}
+      {(isCounselorRole || myCounselorConnections.length > 0) && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <UserPlus className="h-5 w-5 text-emerald-700" />
+            <h2 className="text-base font-bold text-slate-900">Add a Scout</h2>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Enter the Scout’s <span className="font-semibold text-slate-700">Member ID + First &amp; Last Name</span> (or First Name alone if they have no last name set) to connect immediately—or enter{' '}
+            <span className="font-semibold text-slate-700">Member ID only</span> to send a connection request to the Scout.
+          </p>
+
+          <form onSubmit={handleAddScout} className="mt-4 space-y-4">
+            {addError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                {addError}
+              </div>
+            )}
+            {addSuccess && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                {addSuccess}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Scouting America Member ID *
+                </label>
+                <input
+                  type="text"
+                  value={memberIdInput}
+                  onChange={(e) => setMemberIdInput(e.target.value)}
+                  placeholder="e.g., 137482910"
+                  required
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Scout First Name <span className="font-normal text-slate-400">(for instant match)</span>
+                </label>
+                <input
+                  type="text"
+                  value={firstNameInput}
+                  onChange={(e) => setFirstNameInput(e.target.value)}
+                  placeholder="Optional for request"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Scout Last Name <span className="font-normal text-slate-400">(unless none set)</span>
+                </label>
+                <input
+                  type="text"
+                  value={lastNameInput}
+                  onChange={(e) => setLastNameInput(e.target.value)}
+                  placeholder="Optional"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-slate-500">
+                {firstNameInput.trim()
+                  ? 'Mode: Instant Connect (verifies Member ID + Name)'
+                  : 'Mode: Request Connect (sends approval request to Scout)'}
+              </span>
+              <button
+                type="submit"
+                disabled={submittingAdd}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-emerald-800 disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>
+                  {submittingAdd
+                    ? 'Processing...'
+                    : firstNameInput.trim()
+                    ? 'Connect Scout Instantly'
+                    : 'Send Connection Request'}
+                </span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Counselor's Managed Scouts Roster */}
+      {(isCounselorRole || myCounselorConnections.length > 0) && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-emerald-700" />
+              <h2 className="text-lg font-bold text-slate-900">
+                My Scouts ({myCounselorConnections.length})
+              </h2>
+            </div>
+
+            {myCounselorConnections.length > 0 && (
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search Scout, Member ID, or adult..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+            )}
+          </div>
+
+          {loadingConnections ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Loading your Scouts...
+            </div>
+          ) : filteredCounselorConnections.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <Users className="mx-auto h-8 w-8 text-slate-400" />
+              <h3 className="mt-2 text-sm font-semibold text-slate-900">No Scouts connected yet</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Use the form above with a Scout’s Scouting America Member ID to connect immediately or send a request.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredCounselorConnections.map((conn) => {
+                const isTwoDeepReady =
+                  Boolean(conn.twoDeepVerified) || (conn.coAdults && conn.coAdults.length > 0);
+                const isPending = conn.status === 'pending';
+
+                return (
+                  <div
+                    key={conn.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition-all"
+                  >
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-bold text-slate-900">{conn.scoutName}</h3>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                            ID #{conn.scoutMemberId}
+                          </span>
+                          {isPending ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                              <Clock className="h-3 w-3" />
+                              Pending Scout Approval
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Connected
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {isTwoDeepReady ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                              Two-Deep Active • Commenting Enabled
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                              <Lock className="h-3.5 w-3.5 text-amber-600" />
+                              Two-Deep Required • Copy a 2nd Adult to Unlock Comments
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!isPending && (
+                          <button
+                            type="button"
+                            onClick={() => openScoutProgressModal(conn)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                          >
+                            <Award className="h-3.5 w-3.5" />
+                            <span>View Progress</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoAdultError(null);
+                            setActiveCoAdultConnId(
+                              activeCoAdultConnId === conn.id ? null : conn.id
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <UserPlus className="h-3.5 w-3.5 text-emerald-700" />
+                          <span>Copy 2nd Adult</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => removeConnection(conn.id)}
+                          title="Remove connection"
+                          className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Copied Adults (Two-Deep Roster) */}
+                    <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+                      <div className="text-xs font-semibold text-slate-700">
+                        Copied Adults on Thread (Anytime View Access)
+                      </div>
+
+                      {conn.coAdults && conn.coAdults.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {conn.coAdults.map((adult) => (
+                            <div
+                              key={adult.email}
+                              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                            >
+                              <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                              <div>
+                                <span className="font-semibold text-slate-900">{adult.name}</span>{' '}
+                                <span className="text-slate-500">({adult.roleLabel})</span>
+                                <div className="text-[11px] text-slate-400">{adult.email}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  removeCopiedAdultFromConnection({
+                                    connection: conn,
+                                    adultEmail: adult.email,
+                                  })
+                                }
+                                title="Remove copied adult"
+                                className="ml-1 rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs text-slate-500">
+                          No second adult copied yet. Click <span className="font-semibold">Copy 2nd Adult</span> above to copy a Parent, Scoutmaster, Committee Chair, or Advancement Chair onto this thread.
+                        </p>
+                      )}
+
+                      {/* Inline Add Copied Adult Form */}
+                      {activeCoAdultConnId === conn.id && (
+                        <form
+                          onSubmit={(e) => handleAddCoAdult(e, conn)}
+                          className="mt-3 space-y-3 border-t border-slate-200 pt-3"
+                        >
+                          {coAdultError && (
+                            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                              {coAdultError}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700">
+                                Adult Full Name *
+                              </label>
+                              <input
+                                type="text"
+                                value={coAdultName}
+                                onChange={(e) => setCoAdultName(e.target.value)}
+                                placeholder="e.g., Sarah Miller"
+                                required
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700">
+                                Adult Email Address *
+                              </label>
+                              <input
+                                type="email"
+                                value={coAdultEmail}
+                                onChange={(e) => setCoAdultEmail(e.target.value)}
+                                placeholder="parent@example.com"
+                                required
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700">
+                                Leadership / Guardian Role *
+                              </label>
+                              <select
+                                value={coAdultRole}
+                                onChange={(e) => setCoAdultRole(e.target.value)}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                              >
+                                {CO_ADULT_ROLE_OPTIONS.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setActiveCoAdultConnId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingCoAdult}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              <span>{savingCoAdult ? 'Copying...' : 'Copy Adult & Unlock Comments'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Threads Where Current User is the Scout or a Copied Parent / Leader */}
+      {sharedOrScoutConnections.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-bold text-slate-900">
+            {isCounselorRole ? 'Threads Where I Am Copied / Scout' : 'My Counselor & Two-Deep Threads'}
+          </h2>
+          <div className="space-y-3">
+            {sharedOrScoutConnections.map((conn) => {
+              const isScoutHere = conn.scoutUid === user?.uid;
+              return (
+                <div
+                  key={conn.id}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-bold text-slate-900">
+                        {isScoutHere
+                          ? `Counselor: ${conn.counselorName}`
+                          : `Scout: ${conn.scoutName} • Counselor: ${conn.counselorName}`}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          conn.status === 'pending'
+                            ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                            : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                        }`}
+                      >
+                        {conn.status === 'pending' ? 'Approval Needed' : 'Active Two-Deep Thread'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Copied adults:{' '}
+                      {conn.coAdults && conn.coAdults.length > 0
+                        ? conn.coAdults.map((a) => `${a.name} (${a.roleLabel})`).join(', ')
+                        : 'None copied yet'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isScoutHere && conn.status === 'pending' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => respondToConnectionRequest({ connection: conn, accept: true })}
+                          className="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                        >
+                          Accept Request
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => respondToConnectionRequest({ connection: conn, accept: false })}
+                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Decline
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openScoutProgressModal(conn)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        <span>View Workbook Progress</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Scout Progress & Workbook Responses Modal */}
+      {inspectingConnection && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {inspectingConnection.scoutName} — Merit Badge Progress
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Member ID #{inspectingConnection.scoutMemberId}
+                  {scoutDetailProfile?.troopNumber ? ` • Troop ${scoutDetailProfile.troopNumber}` : ''}
+                  {scoutDetailProfile?.council ? ` • ${scoutDetailProfile.council}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingConnection(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {loadingProgress ? (
+                <div className="py-12 text-center text-sm text-slate-500">
+                  Loading Scout’s merit badge workbooks...
+                </div>
+              ) : scoutBadges.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-sm text-slate-500">
+                  This Scout has not started any Merit Badge workbooks yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                  {/* Badge List */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Started Badges ({scoutBadges.length})
+                    </div>
+                    {scoutBadges.map((b) => {
+                      const active = activeInspectedBadge?.badgeId === b.badgeId;
+                      return (
+                        <button
+                          key={b.badgeId}
+                          type="button"
+                          onClick={() => setSelectedBadgeId(b.badgeId)}
+                          className={`w-full rounded-xl border p-3 text-left transition-all ${
+                            active
+                              ? 'border-emerald-600 bg-emerald-50/80 ring-1 ring-emerald-600'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="text-sm font-semibold text-slate-900">{b.badgeTitle}</div>
+                          <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500">
+                            <span>
+                              {b.completedCount} / {b.totalCount} reqs
+                            </span>
+                            <span className="font-semibold text-emerald-700">{b.percentComplete}%</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                            <div
+                              className="h-full rounded-full bg-emerald-600"
+                              style={{ width: `${b.percentComplete}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Selected Badge Requirement Responses */}
+                  <div className="space-y-3 md:col-span-2">
+                    {activeInspectedBadge && (
+                      <>
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                          <h4 className="text-base font-bold text-slate-900">
+                            {activeInspectedBadge.badgeTitle} Workbook
+                          </h4>
+                          <span className="rounded-full bg-emerald-50 px-3 py-0.5 text-xs font-semibold text-emerald-800">
+                            {activeInspectedBadge.percentComplete}% Complete
+                          </span>
+                        </div>
+
+                        {activeInspectedBadge.responses.length === 0 ? (
+                          <p className="py-6 text-xs text-slate-500">
+                            No requirement responses recorded yet for this badge.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {activeInspectedBadge.responses.map((resp) => (
+                              <div
+                                key={resp.requirementId}
+                                className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-slate-800">
+                                    Requirement {resp.label}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                      resp.completed
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {resp.completed ? 'Completed' : 'In Progress'}
+                                  </span>
+                                </div>
+                                <p className="mt-1.5 whitespace-pre-wrap text-xs text-slate-700">
+                                  {resp.answer.trim() || (
+                                    <span className="italic text-slate-400">No written answer yet.</span>
+                                  )}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default CounselorPage;
