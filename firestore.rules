@@ -40,5 +40,26 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
       allow update, delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
     }
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Admin read-only metadata oversight (excludes private requirement responses)
+    match /users/{userId} {
+      allow get, list: if isAdmin();
+    }
+
+    match /{path=**}/enrollments/{enrollmentId} {
+      allow get, list: if isAdmin();
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get, list: if isAdmin();
+    }
+
+    match /sharedWorkbooks/{shareId} {
+      allow get, list: if isAdmin();
+    }
 }
 }
