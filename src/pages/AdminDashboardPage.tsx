@@ -59,6 +59,7 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
 
   // Standalone login state (used only if visiting /admin while logged out)
   const [email, setEmail] = useState('admin@mb-buddy.web.app');
+  const [editRole, setEditRole] = useState<'scout' | 'counselor' | 'parent' | 'other' | 'admin'>('scout');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -297,6 +298,7 @@ if (!isAdmin) return;
   function openEditUserProfile(targetUser: any) {
     setEditingProfileUser(targetUser);
     setEditFirstName(targetUser.firstName ?? '');
+    setEditRole((targetUser.role as any) || (targetUser.isAdmin ? 'admin' : 'scout'));
     setEditLastName(targetUser.lastName ?? '');
     setEditTroopNumber(targetUser.troopNumber ?? '');
     setEditCouncil(targetUser.council ?? '');
