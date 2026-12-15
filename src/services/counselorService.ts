@@ -19,6 +19,7 @@ import type {
   CounselorConnection,
   ScoutProfile,
 } from '../types/user';
+import { normalizeBadgeId } from '../utils/badgeMatching';
 
 
 export const resolveBadgeTitle = (badgeId: string) => badgeId.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -75,6 +76,18 @@ export async function ensureCounselorAccessGrant(conn: {
   }
 
   const deterministicId = getDeterministicConnectionId(conn.counselorUid, conn.scoutUid);
+  const normalizedBadgeIds = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(conn.assignedBadgeIds) ? conn.assignedBadgeIds : []),
+        ...(Array.isArray(conn.badgeIds) ? conn.badgeIds : []),
+        ...(Array.isArray(conn.assignedBadgeNames) ? conn.assignedBadgeNames : []),
+        ...(Array.isArray(conn.badgeNames) ? conn.badgeNames : []),
+      ]
+        .map((id) => normalizeBadgeId(id))
+        .filter(Boolean)
+    )
+  );
 
   if (conn.id !== deterministicId) {
     try {
@@ -90,11 +103,10 @@ export async function ensureCounselorAccessGrant(conn: {
           ...(conn.counselorName ? { counselorName: conn.counselorName } : {}),
           ...(conn.counselorEmail ? { counselorEmail: conn.counselorEmail } : {}),
           ...(conn.counselorMemberId ? { counselorMemberId: conn.counselorMemberId } : {}),
-          ...(Array.isArray(conn.badgeIds) ? { badgeIds: conn.badgeIds } : {}),
-          ...(Array.isArray(conn.badgeNames) ? { badgeNames: conn.badgeNames } : {}),
-          ...(Array.isArray(conn.assignedBadgeIds)
-            ? { assignedBadgeIds: conn.assignedBadgeIds }
+          ...(normalizedBadgeIds.length > 0
+            ? { badgeIds: normalizedBadgeIds, assignedBadgeIds: normalizedBadgeIds }
             : {}),
+          ...(Array.isArray(conn.badgeNames) ? { badgeNames: conn.badgeNames } : {}),
           ...(Array.isArray(conn.assignedBadgeNames)
             ? { assignedBadgeNames: conn.assignedBadgeNames }
             : {}),
@@ -316,6 +328,11 @@ export async function connectOrRequestScout(params: {
       type: 'connection_request',
       title: 'New Merit Badge Counselor Request',
       message: `${params.counselorName || 'A Merit Badge Counselor'} requested to connect with you as your Merit Badge Counselor${badgeLabel}.`,
+      ...(cleanBadgeIds[0] ? { badgeId: cleanBadgeIds[0] } : {}),
+      ...(cleanBadgeNames[0] ? { badgeName: cleanBadgeNames[0] } : {}),
+      scoutUid: scout.uid,
+      counselorUid: params.counselorUid,
+      targetUrl: '/inbox',
       read: false,
       createdAt: serverTimestamp(),
     });
@@ -372,6 +389,11 @@ export async function requestAddBadgesToExistingConnection(params: {
     type: 'connection_request',
     title: 'Request to Add Merit Badge(s)',
     message: `${params.counselorName || 'Your Merit Badge Counselor'} requested to add ${cleanBadgeNames.join(', ')} to your existing connection.`,
+    ...(cleanBadgeIds[0] ? { badgeId: cleanBadgeIds[0] } : {}),
+    ...(cleanBadgeNames[0] ? { badgeName: cleanBadgeNames[0] } : {}),
+    scoutUid: params.scoutUid,
+    counselorUid: params.counselorUid,
+    targetUrl: '/inbox',
     read: false,
     createdAt: serverTimestamp(),
   }).catch(() => {});
@@ -506,6 +528,11 @@ export async function requestCounselorFromScout(params: {
     type: 'connection_request',
     title: 'New Scout Counselor Request',
     message: `${params.scoutName || 'A Scout'} requested to connect with you as their Merit Badge Counselor${badgeLabel}.`,
+    ...(cleanBadgeIds[0] ? { badgeId: cleanBadgeIds[0] } : {}),
+    ...(cleanBadgeNames[0] ? { badgeName: cleanBadgeNames[0] } : {}),
+    scoutUid: params.scoutUid,
+    counselorUid: matchedCounselor.uid,
+    targetUrl: '/inbox',
     read: false,
     createdAt: serverTimestamp(),
   });

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   Calendar,
   CheckCircle2,
@@ -21,12 +22,13 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { BADGE_CATEGORIES, BADGE_LIST } from '../data/badges';
+import { BADGE_CATALOG, BADGE_CATEGORIES, BADGE_LIST } from '../data/badges';
 import { db } from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { createEnrollment } from '../services/enrollmentService';
 import { BadgeDefinition } from '../types/badge';
 import { BadgeArtwork } from '../components/BadgeArtwork';
+import { normalizeBadgeId } from '../utils/badgeMatching';
 
 interface ConnectedCounselorOption {
   id: string;
@@ -41,11 +43,13 @@ interface ConnectedCounselorOption {
 export function StartBadgePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [step, setStep] = useState<'pick' | 'detail'>('pick');
   const [selectedBadge, setSelectedBadge] = useState<BadgeDefinition | null>(null);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [startedBadgeIds, setStartedBadgeIds] = useState<Set<string>>(new Set());
 
   const [connectedCounselors, setConnectedCounselors] = useState<ConnectedCounselorOption[]>([]);
   const [counselorMode, setCounselorMode] = useState<'connected' | 'manual' | 'later'>('later');
@@ -55,6 +59,40 @@ export function StartBadgePage() {
   const [cPhone, setCPhone] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Subscribe to Scout's existing started workbooks to prevent duplicates
+  useEffect(() => {
+    if (!user?.uid) {
+      setStartedBadgeIds(new Set());
+      return;
+    }
+    const unsub = onSnapshot(
+      collection(db, 'users', user.uid, 'enrollments'),
+      (snap) => {
+        const next = new Set<string>();
+        snap.docs.forEach((d) => {
+          const raw = d.data() as { badgeId?: string };
+          const norm = normalizeBadgeId(raw.badgeId || d.id);
+          if (norm) next.add(norm);
+        });
+        setStartedBadgeIds(next);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Support direct link /badges/start?badge=<slug>
+  useEffect(() => {
+    const paramBadge = searchParams.get('badge');
+    if (!paramBadge) return;
+    const norm = normalizeBadgeId(paramBadge);
+    const found = BADGE_CATALOG[norm];
+    if (found) {
+      setSelectedBadge(found);
+      setStep('detail');
+    }
+  }, [searchParams]);
 
   // Subscribe to Scout's active connected counselors and fetch their taughtBadges
   useEffect(() => {
@@ -138,6 +176,10 @@ export function StartBadgePage() {
     });
   }, [search, selectedCategory]);
 
+  const isSelectedBadgeAlreadyStarted = Boolean(
+    selectedBadge && startedBadgeIds.has(normalizeBadgeId(selectedBadge.id))
+  );
+
   const handleSelectBadge = (badge: BadgeDefinition) => {
     setSelectedBadge(badge);
     setStep('detail');
@@ -161,6 +203,10 @@ export function StartBadgePage() {
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !selectedBadge) return;
+    if (startedBadgeIds.has(normalizeBadgeId(selectedBadge.id))) {
+      navigate(`/badges/${selectedBadge.id}`);
+      return;
+    }
     setSubmitting(true);
     try {
       const chosenConn =
@@ -228,6 +274,11 @@ export function StartBadgePage() {
           type: 'badge_assigned',
           title: 'Scout Started Merit Badge',
           message: `${user.displayName || 'A Scout'} started ${selectedBadge.name} and assigned you as their Merit Badge Counselor.`,
+          badgeId: selectedBadge.id,
+          badgeName: selectedBadge.name,
+          scoutUid: user.uid,
+          counselorUid: chosenConn.counselorUid,
+          targetUrl: `/counselor/scout/${user.uid}/badge/${selectedBadge.id}`,
           read: false,
           createdAt: serverTimestamp(),
         }).catch(() => {});
@@ -319,30 +370,42 @@ export function StartBadgePage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-              {filteredBadges.map((badge) => (
-                <button
-                  key={badge.id}
-                  type="button"
-                  onClick={() => handleSelectBadge(badge)}
-                  className="flex flex-col items-center text-center rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-emerald-600 transition relative"
-                >
-                  {badge.isEagleRequired && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-0.5 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                      <Award className="h-2.5 w-2.5" /> Eagle
-                    </span>
-                  )}
-                  <BadgeArtwork
-                    src={badge.imageUrl}
-                    alt={badge.name}
-                    size="lg"
-                    isEagleRequired={badge.isEagleRequired}
-                  />
-                  <div className="mt-3 font-semibold text-sm text-slate-900 leading-snug">
-                    {badge.name}
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">{badge.category}</div>
-                </button>
-              ))}
+              {filteredBadges.map((badge) => {
+                const alreadyStarted = startedBadgeIds.has(normalizeBadgeId(badge.id));
+                return (
+                  <button
+                    key={badge.id}
+                    type="button"
+                    onClick={() => handleSelectBadge(badge)}
+                    className={`flex flex-col items-center text-center rounded-2xl border p-4 shadow-xs transition relative ${
+                      alreadyStarted
+                        ? 'border-emerald-300 bg-emerald-50/30 hover:border-emerald-600'
+                        : 'border-slate-200 bg-white hover:border-emerald-600'
+                    }`}
+                  >
+                    {alreadyStarted && (
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <CheckCircle2 className="h-2.5 w-2.5" /> Started
+                      </span>
+                    )}
+                    {badge.isEagleRequired && (
+                      <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-0.5 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        <Award className="h-2.5 w-2.5" /> Eagle
+                      </span>
+                    )}
+                    <BadgeArtwork
+                      src={badge.imageUrl}
+                      alt={badge.name}
+                      size="lg"
+                      isEagleRequired={badge.isEagleRequired}
+                    />
+                    <div className="mt-3 font-semibold text-sm text-slate-900 leading-snug">
+                      {badge.name}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-500">{badge.category}</div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </>
@@ -394,6 +457,37 @@ export function StartBadgePage() {
             </div>
           )}
 
+          {isSelectedBadgeAlreadyStarted ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-emerald-950">Workbook Already Started</h2>
+                  <p className="text-xs sm:text-sm text-emerald-900 leading-relaxed">
+                    You already have a workbook started for{' '}
+                    <span className="font-semibold">{selectedBadge.name}</span>. Only one workbook
+                    can be active per merit badge.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <Link
+                  to={`/badges/${selectedBadge.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition"
+                >
+                  <span>Open Existing Workbook</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setStep('pick')}
+                  className="rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 transition"
+                >
+                  Choose Another Badge
+                </button>
+              </div>
+            </div>
+          ) : (
           <form onSubmit={handleStart} className="space-y-4 border-t border-slate-100 pt-4">
             <div className="space-y-2">
               <label className="block text-sm font-semibold text-slate-900">
@@ -555,6 +649,7 @@ export function StartBadgePage() {
               {submitting ? 'Creating Workbook…' : `Start ${selectedBadge.name} Workbook`}
             </button>
           </form>
+          )}
         </div>
       )}
     </div>

@@ -547,6 +547,11 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         type: 'badge_assigned',
         title: 'Scout Assigned Merit Badge',
         message: `${scoutDisplayName} assigned you as their Merit Badge Counselor for ${badge.name}.`,
+        badgeId: badge.id,
+        badgeName: badge.name,
+        scoutUid: user.uid,
+        counselorUid: conn.counselorUid,
+        targetUrl: `/counselor/scout/${user.uid}/badge/${badge.id}`,
         read: false,
         createdAt: serverTimestamp(),
       }).catch(() => {});
@@ -1079,14 +1084,17 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
             <div className="flex flex-wrap items-center gap-2 text-slate-700">
               <span className="font-semibold">Counselor:</span>
               {hasAssignedCounselor ? (
-                <>
+                <Link
+                  to="/counselor"
+                  className="inline-flex items-center gap-1.5 hover:underline"
+                >
                   <span className="font-bold text-slate-900">{displayedCounselorName}</span>
                   {linkedConnectedCounselor && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                       <CheckCircle2 className="h-3 w-3" /> Connected
                     </span>
                   )}
-                </>
+                </Link>
               ) : (
                 <span className="text-slate-500">Not assigned yet</span>
               )}
@@ -1115,8 +1123,16 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           </div>
 
           {counselorBannerMsg && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              {counselorBannerMsg}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              <span>{counselorBannerMsg}</span>
+              {counselorBannerMsg.toLowerCase().includes('inbox') && (
+                <Link
+                  to="/inbox"
+                  className="font-bold text-emerald-900 underline hover:text-emerald-700"
+                >
+                  Open Inbox →
+                </Link>
+              )}
             </div>
           )}
 

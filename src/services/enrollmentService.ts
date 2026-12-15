@@ -60,6 +60,19 @@ export async function createEnrollment(params: {
   targetCompletionDate?: string;
 }): Promise<string> {
   const colRef = collection(db, 'users', params.uid, 'enrollments');
+  // Prevent duplicate workbooks for the same merit badge
+  try {
+    const existingSnap = await getDocs(colRef);
+    const existingDoc = existingSnap.docs.find(
+      (d) => String(d.data()?.badgeId || '').trim().toLowerCase() === params.badgeId.trim().toLowerCase()
+    );
+    if (existingDoc) {
+      return existingDoc.id;
+    }
+  } catch {
+    // Proceed if list check is unavailable
+  }
+
   const created = await addDoc(colRef, {
     badgeId: params.badgeId,
     requirementVersion: params.requirementVersion,

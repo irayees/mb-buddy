@@ -56,6 +56,7 @@ import {
 import { BadgeArtwork } from '../components/BadgeArtwork';
 import { WorkbookRevisionHistory } from '../components/WorkbookRevisionHistory';
 import { sanitizeHttpsUrl } from '../utils/urlSanitizer';
+import { normalizeBadgeId } from '../utils/badgeMatching';
 
 export const UNASSIGNED_BADGE_BLOCK_MESSAGE =
   'This merit badge is not linked to your Counselor connection. Ask the Scout to assign you to this merit badge from their workbook or Counselor tab.';
@@ -65,34 +66,34 @@ export function getAuthorizedBadgeIdsForCounselor(
     counselorUid?: string;
     status?: string;
     badgeId?: string;
+    badgeName?: string;
     badgeIds?: string[];
+    badgeNames?: string[];
     assignedBadgeIds?: string[];
+    assignedBadgeNames?: string[];
   }>,
-  badgeDocs: Array<{ id: string; badgeId?: string; counselorUid?: string }>,
+  badgeDocs: Array<{ id: string; badgeId?: string; badgeName?: string; counselorUid?: string }>,
   counselorUid: string
 ): Set<string> {
   const authorized = new Set<string>();
+  const addNormalized = (raw?: string | null) => {
+    const norm = normalizeBadgeId(raw);
+    if (norm) authorized.add(norm);
+  };
   for (const conn of connections) {
     if (conn.counselorUid !== counselorUid) continue;
     if (!isActiveConnectionStatus(conn.status)) continue;
-    if (Array.isArray(conn.assignedBadgeIds)) {
-      conn.assignedBadgeIds.forEach((id) => {
-        if (id && typeof id === 'string') authorized.add(id.trim());
-      });
-    }
-    if (Array.isArray(conn.badgeIds)) {
-      conn.badgeIds.forEach((id) => {
-        if (id && typeof id === 'string') authorized.add(id.trim());
-      });
-    }
-    if (typeof conn.badgeId === 'string' && conn.badgeId.trim()) {
-      authorized.add(conn.badgeId.trim());
-    }
+    if (Array.isArray(conn.assignedBadgeIds)) conn.assignedBadgeIds.forEach(addNormalized);
+    if (Array.isArray(conn.badgeIds)) conn.badgeIds.forEach(addNormalized);
+    if (Array.isArray(conn.assignedBadgeNames)) conn.assignedBadgeNames.forEach(addNormalized);
+    if (Array.isArray(conn.badgeNames)) conn.badgeNames.forEach(addNormalized);
+    addNormalized(conn.badgeId);
+    addNormalized(conn.badgeName);
   }
   for (const bDoc of badgeDocs) {
     if (bDoc.counselorUid === counselorUid) {
-      const bId = (bDoc.badgeId || bDoc.id || '').trim();
-      if (bId) authorized.add(bId);
+      addNormalized(bDoc.badgeId || bDoc.id);
+      addNormalized(bDoc.badgeName);
     }
   }
   return authorized;
@@ -423,13 +424,14 @@ export function CounselorWorkbookPage() {
         const authorizedBadgeIds = isCounselorViewer
           ? getAuthorizedBadgeIdsForCounselor(activeConnections, badgeDocsList, user.uid)
           : null;
+        const normalizedRouteBadgeId = normalizeBadgeId(badgeId);
 
         // Enforce strict badge-level scoping for Merit Badge Counselors
         if (isCounselorViewer) {
           if (
             !authorizedBadgeIds ||
             authorizedBadgeIds.size === 0 ||
-            (badgeId && !authorizedBadgeIds.has(badgeId))
+            (normalizedRouteBadgeId && !authorizedBadgeIds.has(normalizedRouteBadgeId))
           ) {
             if (active) {
               setEnrollments([]);
@@ -442,20 +444,27 @@ export function CounselorWorkbookPage() {
 
         // Load Scout enrollments (with fallback to users/{scoutUid}/badges)
         let enrList: BadgeEnrollment[] = [];
+        let enrollmentsLoadError: unknown = null;
         try {
           const enrSnap = await getDocs(collection(db, 'users', scoutUid, 'enrollments'));
-          enrList = enrSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<BadgeEnrollment, 'id'>),
-          }));
+          enrList = enrSnap.docs.map((d) => {
+            const raw = d.data() as Omit<BadgeEnrollment, 'id'> & { slug?: string; name?: string; title?: string };
+            const normalizedId = normalizeBadgeId(raw.badgeId || raw.slug || raw.name || raw.title || d.id);
+            return {
+              ...raw,
+              id: d.id,
+              badgeId: normalizedId || raw.badgeId,
+            };
+          });
         } catch (enrErr) {
           console.warn('Could not load enrollments subcollection:', enrErr);
+          enrollmentsLoadError = enrErr;
         }
 
         if (enrList.length === 0 && badgeDocsList.length > 0) {
           enrList = badgeDocsList
             .map((data) => {
-              const bId = data.badgeId || data.id;
+              const bId = normalizeBadgeId(data.badgeId || data.id);
               const catalogBadge = BADGE_CATALOG[bId];
               if (!catalogBadge) return null;
               return {
@@ -474,9 +483,20 @@ export function CounselorWorkbookPage() {
             .filter((item): item is BadgeEnrollment => item !== null);
         }
 
+        // Surface actual Firestore permission/read errors instead of falsely showing "No Merit Badge Workbooks Started Yet"
+        if (enrList.length === 0 && enrollmentsLoadError) {
+          if (active) {
+            setError(
+              'Unable to read this Scout’s merit badge workbooks due to a permissions or network error. Please refresh or verify your Firestore rules are deployed.'
+            );
+            setLoading(false);
+          }
+          return;
+        }
+
         // Filter enrollments strictly to assigned badges for Counselors
         if (isCounselorViewer && authorizedBadgeIds) {
-          enrList = enrList.filter((e) => authorizedBadgeIds.has(e.badgeId));
+          enrList = enrList.filter((e) => authorizedBadgeIds.has(normalizeBadgeId(e.badgeId)));
         }
 
         enrList.sort((a, b) => {
@@ -487,11 +507,11 @@ export function CounselorWorkbookPage() {
 
         if (active) {
           setEnrollments(enrList);
-          if (badgeId && enrList.some((e) => e.badgeId === badgeId)) {
-            setSelectedBadgeId(badgeId);
+          if (normalizedRouteBadgeId && enrList.some((e) => normalizeBadgeId(e.badgeId) === normalizedRouteBadgeId)) {
+            setSelectedBadgeId(normalizedRouteBadgeId);
           } else {
             const preferred = enrList[0];
-            setSelectedBadgeId(preferred ? preferred.badgeId : badgeId || '');
+            setSelectedBadgeId(preferred ? preferred.badgeId : normalizedRouteBadgeId || '');
           }
         }
       } catch (err: any) {
@@ -690,6 +710,11 @@ export function CounselorWorkbookPage() {
                 ? `${badge.name} Req ${req.number} Signed Off`
                 : `${badge.name} Req ${req.number} Needs Revision`,
             message: `${counselorName} marked Requirement ${req.number} of ${badge.name} as ${reviewStatusLabel(nextStatus)}${nextNote ? `: "${nextNote}"` : '.'}`,
+            badgeId: badge.id,
+            badgeName: badge.name,
+            scoutUid,
+            counselorUid: user.uid,
+            targetUrl: `/badges/${badge.id}`,
             read: false,
             createdAt: serverTimestamp(),
           }).catch(() => {});

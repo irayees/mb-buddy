@@ -260,11 +260,17 @@ function ScoutLinkedCounselorsSection({
 
       if (addedIds.length > 0 && conn.counselorUid) {
         const addedNames = addedIds.map(resolveBadgeNameFromCatalog);
+        const firstAddedId = addedIds[0];
         await addDoc(collection(db, 'notifications'), {
           recipientUid: conn.counselorUid,
           type: 'badge_assigned',
           title: 'Scout Updated Merit Badges',
           message: `${scoutName || 'A Scout'} linked you as their Merit Badge Counselor for ${addedNames.join(', ')}.`,
+          badgeId: firstAddedId,
+          badgeName: addedNames[0] || firstAddedId,
+          scoutUid,
+          counselorUid: conn.counselorUid,
+          targetUrl: `/counselor/scout/${scoutUid}/badge/${firstAddedId}`,
           read: false,
           createdAt: serverTimestamp(),
         }).catch(() => {});
@@ -324,6 +330,11 @@ function ScoutLinkedCounselorsSection({
         type: 'badge_assigned',
         title: 'Scout Assigned Merit Badge',
         message: (scoutName || 'A Scout') + ' added you as their Merit Badge Counselor for ' + badge.name + '.',
+        badgeId: badge.id,
+        badgeName: badge.name,
+        scoutUid,
+        counselorUid: conn.counselorUid,
+        targetUrl: `/counselor/scout/${scoutUid}/badge/${badge.id}`,
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -1437,9 +1448,22 @@ const hasRequiredCounselorCredentials = hasFullName && hasMemberId;
                     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">
-                            {conn.status === 'active' && conn.scoutName ? conn.scoutName : 'Pending Scout'}
-                          </h3>
+                          {!isPending && conn.scoutName ? (
+                            <Link
+                              to={
+                                getConnectionBadgeIds(conn)[0]
+                                  ? `/counselor/scout/${conn.scoutUid}/badge/${getConnectionBadgeIds(conn)[0]}`
+                                  : `/counselor/scout/${conn.scoutUid}`
+                              }
+                              className="text-base font-bold text-slate-900 hover:text-emerald-700 hover:underline"
+                            >
+                              {conn.scoutName}
+                            </Link>
+                          ) : (
+                            <h3 className="text-base font-bold text-slate-900">
+                              Pending Scout
+                            </h3>
+                          )}
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
                             ID #{conn.scoutMemberId}
                           </span>

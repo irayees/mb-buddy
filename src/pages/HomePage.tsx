@@ -155,36 +155,56 @@ export function HomePage({ profile }: { profile: ScoutProfile }) {
                 key={enr.id}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-emerald-500 transition flex items-center gap-3"
               >
-                <Link to={`/badges/${enr.badgeId}`} className="flex items-center gap-4 flex-1 min-w-0">
-                  <BadgeArtwork
-                    src={badge.imageUrl}
-                    alt={badge.name}
-                    size="md"
-                    isEagleRequired={badge.isEagleRequired}
-                  />
+                <div className="flex items-center gap-4 flex-1 min-w-0">
+                  <Link to={`/badges/${enr.badgeId}`} className="shrink-0">
+                    <BadgeArtwork
+                      src={badge.imageUrl}
+                      alt={badge.name}
+                      size="md"
+                      isEagleRequired={badge.isEagleRequired}
+                    />
+                  </Link>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold text-slate-900 truncate">{badge.name}</h3>
-                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 shrink-0">
-                        {progress.percentage}% <ChevronRight className="h-4 w-4" />
+                      <Link
+                        to={`/badges/${enr.badgeId}`}
+                        className="font-semibold text-slate-900 hover:text-emerald-700 truncate transition"
+                      >
+                        {badge.name}
+                      </Link>
+                      <Link
+                        to={`/badges/${enr.badgeId}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 shrink-0"
+                      >
+                        <span>Continue Workbook ({progress.percentage}%)</span>
+                        <ChevronRight className="h-4 w-4" />
+                      </Link>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mt-0.5">
+                      <span>
+                        {progress.completed} of {progress.total} filled
                       </span>
+                      {enr.counselor?.hasCounselor && enr.counselor.name && (
+                        <Link
+                          to="/counselor"
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition"
+                        >
+                          Counselor: {enr.counselor.name}
+                        </Link>
+                      )}
+                      {enr.targetCompletionDate && <span>• Goal: {enr.targetCompletionDate}</span>}
+                      {updatedStr && <span>• {updatedStr}</span>}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5 truncate">
-                      {progress.completed} of {progress.total} filled
-                      {enr.counselor?.hasCounselor && enr.counselor.name
-                        ? ` • Counselor: ${enr.counselor.name}`
-                        : ''}
-                      {enr.targetCompletionDate ? ` • Goal: ${enr.targetCompletionDate}` : ''}
-                      {updatedStr ? ` • ${updatedStr}` : ''}
-                    </p>
-                    <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-emerald-600 transition-all"
-                        style={{ width: `${progress.percentage}%` }}
-                      />
-                    </div>
+                    <Link to={`/badges/${enr.badgeId}`} className="block mt-2">
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${progress.percentage}%` }}
+                        />
+                      </div>
+                    </Link>
                   </div>
-                </Link>
+                </div>
 
                 <button
                   type="button"

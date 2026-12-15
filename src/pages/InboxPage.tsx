@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   addDoc,
   collection,
@@ -15,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
+  ArrowRight,
   Award,
   Bell,
   Check,
@@ -26,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, db } from '../firebase/config';
+import { findBadgeMentionedInText, normalizeBadgeId } from '../utils/badgeMatching';
 
 interface ConnectionRequestDoc {
   id: string;
@@ -48,14 +51,108 @@ interface ConnectionRequestDoc {
   createdAt?: any;
 }
 
-interface NotificationDoc {
+export interface NotificationDoc {
   id: string;
   recipientUid: string;
   type?: string;
   title: string;
   message: string;
   read: boolean;
+  targetUrl?: string;
+  badgeId?: string;
+  badgeName?: string;
+  scoutUid?: string;
+  counselorUid?: string;
   createdAt?: any;
+}
+
+export interface NotificationRoutingConnection {
+  scoutUid?: string;
+  scoutName?: string;
+  counselorUid?: string;
+  status?: string;
+  badgeId?: string;
+  badgeIds?: string[];
+  assignedBadgeIds?: string[];
+}
+
+export function resolveNotificationTargetUrl(
+  notif: Partial<NotificationDoc>,
+  userRole: string,
+  connections: NotificationRoutingConnection[] = []
+): { url: string; label: string } {
+  if (typeof notif.targetUrl === 'string' && notif.targetUrl.startsWith('/')) {
+    const isWorkbook =
+      notif.targetUrl.startsWith('/badges/') || notif.targetUrl.includes('/counselor/scout/');
+    return {
+      url: notif.targetUrl,
+      label: isWorkbook ? 'Open Workbook' : notif.targetUrl === '/counselor' ? 'Open Counselor Hub' : 'View Details',
+    };
+  }
+
+  const combinedText = `${notif.title || ''} ${notif.message || ''}`;
+  const inferredBadge =
+    (notif.badgeId && normalizeBadgeId(notif.badgeId)) ||
+    (notif.badgeName && normalizeBadgeId(notif.badgeName)) ||
+    findBadgeMentionedInText(combinedText)?.id ||
+    '';
+
+  const isCounselorNotification =
+    userRole === 'counselor' ||
+    userRole === 'parent' ||
+    userRole === 'other' ||
+    notif.type === 'badge_assigned' ||
+    /scout started merit badge|scout assigned merit badge|scout updated merit badges/i.test(
+      notif.title || ''
+    );
+
+  if (isCounselorNotification && notif.type !== 'counselor_review') {
+    let targetScoutUid = notif.scoutUid || '';
+    if (!targetScoutUid && connections.length > 0) {
+      const msgLower = combinedText.toLowerCase();
+      const byName = connections.find(
+        (c) => c.scoutName && msgLower.includes(c.scoutName.toLowerCase())
+      );
+      const byBadge = inferredBadge
+        ? connections.find((c) => {
+            const ids = [
+              ...(Array.isArray(c.assignedBadgeIds) ? c.assignedBadgeIds : []),
+              ...(Array.isArray(c.badgeIds) ? c.badgeIds : []),
+              ...(c.badgeId ? [c.badgeId] : []),
+            ].map((id) => normalizeBadgeId(id));
+            return ids.includes(inferredBadge);
+          })
+        : undefined;
+      const picked = byName || byBadge || (connections.length === 1 ? connections[0] : undefined);
+      targetScoutUid = picked?.scoutUid || '';
+    }
+
+    if (targetScoutUid && inferredBadge) {
+      return {
+        url: `/counselor/scout/${targetScoutUid}/badge/${inferredBadge}`,
+        label: 'Open Workbook',
+      };
+    }
+    if (targetScoutUid) {
+      return {
+        url: `/counselor/scout/${targetScoutUid}`,
+        label: 'Open Workbook',
+      };
+    }
+    return { url: '/counselor', label: 'Open Counselor Hub' };
+  }
+
+  if (inferredBadge) {
+    return {
+      url: `/badges/${inferredBadge}`,
+      label: 'Open Workbook',
+    };
+  }
+
+  return {
+    url: '/counselor',
+    label: 'Open Connections',
+  };
 }
 
 function toMillis(ts: any): number {
@@ -84,14 +181,17 @@ function getRequestedBadges(req: ConnectionRequestDoc): Array<{ id: string; name
 }
 
 export function InboxPage() {
+  const navigate = useNavigate();
   const [uid, setUid] = useState<string | null>(auth.currentUser?.uid ?? null);
   const [userEmail, setUserEmail] = useState<string>(auth.currentUser?.email ?? '');
+  const [userRole, setUserRole] = useState<string>('scout');
+  const [activeConnections, setActiveConnections] = useState<NotificationRoutingConnection[]>([]);
   const [requests, setRequests] = useState<ConnectionRequestDoc[]>([]);
   const [notifications, setNotifications] = useState<NotificationDoc[]>([]);
   const [loadingReqs, setLoadingReqs] = useState(true);
   const [loadingNotifs, setLoadingNotifs] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; actionUrl?: string; actionLabel?: string } | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -105,10 +205,32 @@ export function InboxPage() {
     if (!uid) {
       setRequests([]);
       setNotifications([]);
+      setActiveConnections([]);
       setLoadingReqs(false);
       setLoadingNotifs(false);
       return;
     }
+
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setUserRole(String((snap.data() as any)?.role || 'scout'));
+        }
+      },
+      () => {}
+    );
+
+    const unsubCounselorConns = onSnapshot(
+      query(collection(db, 'counselorConnections'), where('counselorUid', '==', uid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as NotificationRoutingConnection)
+          .filter((c) => c.status === 'active' || c.status === 'connected');
+        setActiveConnections(list);
+      },
+      () => {}
+    );
 
     const reqQuery = query(
       collection(db, 'connectionRequests'),
@@ -144,6 +266,8 @@ export function InboxPage() {
     );
 
     return () => {
+      unsubProfile();
+      unsubCounselorConns();
       unsubReqs();
       unsubNotifs();
     };
@@ -163,13 +287,19 @@ export function InboxPage() {
         'Member';
       const myMemberId = String(meData.memberId || req.scoutMemberId || '').trim();
       const requestedBadges = getRequestedBadges(req);
-      const requestedBadgeIds = requestedBadges.map((b) => b.id);
+      const requestedBadgeIds = requestedBadges.map((b) => normalizeBadgeId(b.id) || b.id);
       const requestedBadgeNames = requestedBadges.map((b) => b.name);
 
       await updateDoc(doc(db, 'connectionRequests', req.id), {
         status: 'active',
         respondedAt: serverTimestamp(),
       });
+
+      let feedbackActionUrl = '/counselor';
+      let feedbackActionLabel = 'Open Counselor Hub';
+      let notifTargetUrl = '/counselor';
+      let notifScoutUid = req.scoutUid || uid;
+      let notifCounselorUid = req.counselorUid || req.fromUid;
 
       if (req.type === 'parent_link') {
         const parentEmail = (req.fromEmail || '').trim().toLowerCase();
@@ -191,6 +321,8 @@ export function InboxPage() {
           },
           { merge: true }
         );
+        notifScoutUid = uid;
+        notifTargetUrl = `/counselor/scout/${uid}`;
       } else if (req.type === 'scout_counselor_request' || req.type === 'counselor_badge_link') {
         // Counselor accepting a Scout-initiated request
         const deterministicId = uid + '_' + req.fromUid;
@@ -238,7 +370,6 @@ export function InboxPage() {
           }).catch(() => {});
         }
 
-        // Grant deterministic counselor workbook access on the Scout's account
         await setDoc(
           doc(db, 'users', req.fromUid, 'authorizedCounselors', uid),
           {
@@ -250,6 +381,14 @@ export function InboxPage() {
           },
           { merge: true }
         ).catch(() => {});
+
+        notifScoutUid = req.fromUid;
+        notifCounselorUid = uid;
+        notifTargetUrl = requestedBadgeIds[0] ? `/badges/${requestedBadgeIds[0]}` : '/counselor';
+        feedbackActionUrl = requestedBadgeIds[0]
+          ? `/counselor/scout/${req.fromUid}/badge/${requestedBadgeIds[0]}`
+          : `/counselor/scout/${req.fromUid}`;
+        feedbackActionLabel = 'Open Scout Workbook';
       } else {
         // Scout accepting a Counselor-initiated request or adding badges to an existing connection
         const deterministicId = req.fromUid + '_' + uid;
@@ -297,7 +436,6 @@ export function InboxPage() {
           }).catch(() => {});
         }
 
-        // Grant deterministic counselor workbook access on the Scout's account
         await setDoc(
           doc(db, 'users', uid, 'authorizedCounselors', req.fromUid),
           {
@@ -310,12 +448,12 @@ export function InboxPage() {
           { merge: true }
         ).catch(() => {});
 
-        // Automatically link this Counselor to each requested merit badge on the Scout's profile
         for (const badge of requestedBadges) {
+          const normId = normalizeBadgeId(badge.id) || badge.id;
           await setDoc(
-            doc(db, 'users', uid, 'badges', badge.id),
+            doc(db, 'users', uid, 'badges', normId),
             {
-              badgeId: badge.id,
+              badgeId: normId,
               badgeName: badge.name,
               counselorUid: req.fromUid,
               counselorName: req.fromName || 'Merit Badge Counselor',
@@ -324,6 +462,16 @@ export function InboxPage() {
             },
             { merge: true }
           ).catch(() => {});
+        }
+
+        notifScoutUid = uid;
+        notifCounselorUid = req.fromUid;
+        notifTargetUrl = requestedBadgeIds[0]
+          ? `/counselor/scout/${uid}/badge/${requestedBadgeIds[0]}`
+          : `/counselor/scout/${uid}`;
+        if (requestedBadgeIds[0]) {
+          feedbackActionUrl = `/badges/${requestedBadgeIds[0]}`;
+          feedbackActionLabel = `Open ${requestedBadgeNames[0] || 'Workbook'}`;
         }
       }
 
@@ -334,13 +482,22 @@ export function InboxPage() {
         type: 'connection_accepted',
         title: 'Connection Request Accepted',
         message: myFullName + ' accepted your connection request' + badgeSuffix + '.',
+        ...(requestedBadgeIds[0] ? { badgeId: requestedBadgeIds[0] } : {}),
+        ...(requestedBadgeNames[0] ? { badgeName: requestedBadgeNames[0] } : {}),
+        scoutUid: notifScoutUid,
+        counselorUid: notifCounselorUid,
+        targetUrl: notifTargetUrl,
         read: false,
         createdAt: serverTimestamp(),
       });
 
-      setFeedback('Accepted request from ' + (req.fromName || 'member') + badgeSuffix + '.');
+      setFeedback({
+        text: 'Accepted request from ' + (req.fromName || 'member') + badgeSuffix + '.',
+        actionUrl: feedbackActionUrl,
+        actionLabel: feedbackActionLabel,
+      });
     } catch (err: any) {
-      setFeedback(err?.message || 'Could not accept connection request.');
+      setFeedback({ text: err?.message || 'Could not accept connection request.' });
     } finally {
       setBusyId(null);
     }
@@ -361,17 +518,22 @@ export function InboxPage() {
         await deleteDoc(doc(db, 'counselorConnections', req.connectionId)).catch(() => {});
       }
 
-      setFeedback('Connection request declined.');
+      setFeedback({ text: 'Connection request declined.' });
     } catch (err: any) {
-      setFeedback(err?.message || 'Could not decline connection request.');
+      setFeedback({ text: err?.message || 'Could not decline connection request.' });
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handleMarkRead(notif: NotificationDoc) {
-    if (notif.read) return;
-    await updateDoc(doc(db, 'notifications', notif.id), { read: true }).catch(() => {});
+  async function handleOpenNotification(notif: NotificationDoc) {
+    if (!notif.read) {
+      await updateDoc(doc(db, 'notifications', notif.id), { read: true }).catch(() => {});
+    }
+    const { url } = resolveNotificationTargetUrl(notif, userRole, activeConnections);
+    if (url && url !== '/inbox') {
+      navigate(url);
+    }
   }
 
   async function handleMarkAllRead() {
@@ -397,7 +559,7 @@ export function InboxPage() {
             <div>
               <h1 className="text-xl font-bold text-slate-900">Inbox &amp; Notifications</h1>
               <p className="text-xs text-slate-500">
-                Approve Counselor or Parent/Guardian link requests and review Two-Deep updates.
+                Approve Counselor or Parent/Guardian link requests and jump straight into updated merit badge workbooks.
               </p>
             </div>
           </div>
@@ -414,8 +576,17 @@ export function InboxPage() {
       </div>
 
       {feedback && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-          {feedback}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          <span>{feedback.text}</span>
+          {feedback.actionUrl && (
+            <Link
+              to={feedback.actionUrl}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <span>{feedback.actionLabel || 'Open'}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
         </div>
       )}
 
@@ -564,35 +735,45 @@ export function InboxPage() {
             No notifications yet.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-            {notifications.map((notif) => (
-              <button
-                key={notif.id}
-                type="button"
-                onClick={() => void handleMarkRead(notif)}
-                className={
-                  'flex w-full items-start justify-between gap-3 p-4 text-left transition ' +
-                  (notif.read ? 'bg-white hover:bg-slate-50/60' : 'bg-emerald-50/40 hover:bg-emerald-50/70')
-                }
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    {!notif.read && (
-                      <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                    )}
-                    <span className="text-sm font-semibold text-slate-900">
-                      {notif.title}
-                    </span>
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+            {notifications.map((notif) => {
+              const target = resolveNotificationTargetUrl(notif, userRole, activeConnections);
+              return (
+                <button
+                  key={notif.id}
+                  type="button"
+                  onClick={() => void handleOpenNotification(notif)}
+                  className={
+                    'group flex w-full items-center justify-between gap-3 p-4 text-left transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-600 ' +
+                    (notif.read
+                      ? 'bg-white hover:bg-slate-50'
+                      : 'bg-emerald-50/40 hover:bg-emerald-50/80')
+                  }
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      {!notif.read && (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" />
+                      )}
+                      <span className="text-sm font-semibold text-slate-900 group-hover:text-emerald-800 transition">
+                        {notif.title}
+                      </span>
+                      {!notif.read && (
+                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                          New
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">{notif.message}</p>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">{notif.message}</p>
-                </div>
-                {!notif.read && (
-                  <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                    New
+
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-700 group-hover:border-emerald-600 group-hover:bg-emerald-700 group-hover:text-white transition">
+                    <span>{target.label}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </span>
-                )}
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         )}
       </section>

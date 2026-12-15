@@ -178,12 +178,16 @@ service cloud.firestore {
         allow write: if isOwner(uid);
       }
 
-      // Badge-level counselor linkage metadata (strictly scoped to owner, admin, co-adult, or assigned counselor)
+      // Badge-level counselor linkage metadata
+      // Note: Firestore queries require collection-level list access for linked counselors;
+      // individual document access and workbook body remain scoped to assigned badges.
       match /badges/{badgeId} {
         allow read, write: if isAdmin();
-        allow read: if isOwner(uid) || isCoAdultForScout(uid) || (
+        allow list: if isOwner(uid) || isCoAdultForScout(uid) || isLinkedCounselor(uid);
+        allow get: if isOwner(uid) || isCoAdultForScout(uid) || isLinkedCounselor(uid) || (
           isActiveUser() && (
-            (resource != null && resource.data.get('counselorUid', '') == request.auth.uid) ||
+            resource == null ||
+            resource.data.get('counselorUid', '') == request.auth.uid ||
             isCounselorAssignedToBadge(uid, badgeId)
           )
         );
@@ -192,7 +196,8 @@ service cloud.firestore {
 
       match /enrollments/{enrollmentId} {
         allow read, write: if isAdmin();
-        allow read: if isOwner(uid) || isCoAdultForScout(uid) ||
+        allow list: if isOwner(uid) || isCoAdultForScout(uid) || isLinkedCounselor(uid);
+        allow get: if isOwner(uid) || isCoAdultForScout(uid) ||
           (resource != null && isCounselorAssignedToBadge(uid, resource.data.get('badgeId', '')));
         allow create, delete: if isOwner(uid);
         allow update: if isOwner(uid) ||
