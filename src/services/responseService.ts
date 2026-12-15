@@ -80,3 +80,44 @@ export async function saveRequirementResponse(params: {
     updatedAt: serverTimestamp(),
   }));
 }
+
+export async function resubmitRequirementForReview(params: {
+  uid: string;
+  enrollmentId: string;
+  requirementId: string;
+  responseData: StructuredResponseValue;
+  existingReview?: RequirementResponseDoc['counselorReview'];
+}): Promise<void> {
+  const respRef = doc(
+    db,
+    'users',
+    params.uid,
+    'enrollments',
+    params.enrollmentId,
+    'responses',
+    params.requirementId
+  );
+  const enrollmentRef = doc(db, 'users', params.uid, 'enrollments', params.enrollmentId);
+
+  await setDoc(
+    respRef,
+    cleanFirestoreData({
+      requirementId: params.requirementId,
+      responseData: params.responseData,
+      counselorReview: {
+        ...(params.existingReview || {}),
+        status: 'resubmitted',
+        resubmittedAt: new Date().toISOString(),
+      },
+      updatedAt: serverTimestamp(),
+    }),
+    { merge: true }
+  );
+
+  await updateDoc(
+    enrollmentRef,
+    cleanFirestoreData({
+      updatedAt: serverTimestamp(),
+    })
+  );
+}

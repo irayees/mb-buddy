@@ -1,6 +1,5 @@
-import { WorkbookCounselorPanel } from '../components/WorkbookCounselorPanel';
 import { WorkbookRevisionHistory } from '../components/WorkbookRevisionHistory';
-import { auth, db } from '../firebase/config';
+import { db } from '../firebase/config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -23,6 +22,7 @@ import {
   MessageSquare,
   Play,
   RotateCcw,
+  Send,
   Share2,
   Trash2,
   UserCheck,
@@ -54,6 +54,7 @@ import {
   updateEnrollmentTargetDate,
 } from '../services/enrollmentService';
 import {
+  resubmitRequirementForReview,
   saveRequirementResponse,
   subscribeToEnrollmentResponses,
 } from '../services/responseService';
@@ -174,6 +175,8 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [resubmitting, setResubmitting] = useState(false);
+  const [resubmitSuccessReqId, setResubmitSuccessReqId] = useState<string | null>(null);
 
   const scoutDisplayName = useMemo(() => {
     return (
@@ -432,6 +435,71 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
       setSaveStatus('saved');
     } catch {
       setSaveStatus('error');
+    }
+  };
+
+  const handleResubmitForReview = async (req: RequirementDefinition) => {
+    if (!user || !enrollmentId || !badge) return;
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    setResubmitting(true);
+    setSaveStatus('saving');
+    const existingDoc = responsesRef.current[req.id];
+    const prevData = existingDoc?.responseData;
+    const prevSummary = summarizeResponseValue(prevData);
+    const nextSummary = summarizeResponseValue(draftValue);
+    try {
+      await resubmitRequirementForReview({
+        uid: user.uid,
+        enrollmentId,
+        requirementId: req.id,
+        responseData: draftValue,
+        existingReview: existingDoc?.counselorReview,
+      });
+
+      await recordWorkbookRevision({
+        scoutUid: user.uid,
+        enrollmentId,
+        requirementId: req.id,
+        requirementNumber: req.number || req.id,
+        actorUid: user.uid,
+        actorName: scoutDisplayName,
+        actorRole: 'scout',
+        action: 'Resubmitted requirement for Counselor review',
+        previousValue: prevSummary,
+        newValue: nextSummary,
+        previousResponseData: prevData,
+        newResponseData: draftValue,
+      }).catch(() => {});
+
+      const recipientCounselorUid =
+        linkedConnectedCounselor?.counselorUid || existingDoc?.counselorReview?.updatedByUid;
+      if (recipientCounselorUid) {
+        await addDoc(collection(db, 'notifications'), {
+          recipientUid: recipientCounselorUid,
+          type: 'requirement_resubmitted',
+          title: `${badge.name} Req ${req.number} Resubmitted`,
+          message: `${scoutDisplayName} updated and resubmitted Requirement ${req.number} of ${badge.name} for your review.`,
+          badgeId: badge.id,
+          badgeName: badge.name,
+          scoutUid: user.uid,
+          counselorUid: recipientCounselorUid,
+          targetUrl: `/counselor/scout/${user.uid}/badge/${badge.id}`,
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      dirtyRef.current = false;
+      latestDraftRef.current = null;
+      setSaveStatus('saved');
+      setResubmitSuccessReqId(req.id);
+    } catch {
+      setSaveStatus('error');
+    } finally {
+      setResubmitting(false);
     }
   };
 
@@ -867,13 +935,41 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                   <AlertTriangle className="h-3 w-3" /> Needs Revision
                 </span>
               )}
+              {counselorReview?.status === 'resubmitted' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                  <CircleDot className="h-3 w-3" /> Resubmitted for Review
+                </span>
+              )}
             </div>
             <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
               {activeRequirement.officialText}
             </p>
           </div>
 
-          {counselorReview?.notes && (
+          {counselorReview?.status === 'needs_revision' ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                <span>
+                  Revision Requested by Counselor
+                  {counselorReview.updatedByName ? ` (${counselorReview.updatedByName})` : ''}
+                </span>
+              </div>
+              {counselorReview.notes ? (
+                <p className="whitespace-pre-wrap leading-relaxed rounded-lg bg-white/80 border border-amber-200 px-3 py-2 text-slate-800">
+                  {counselorReview.notes}
+                </p>
+              ) : (
+                <p className="leading-relaxed text-amber-900">
+                  Your Merit Badge Counselor requested updates to this requirement.
+                </p>
+              )}
+              <p className="text-[11px] text-amber-800">
+                Edit your response freely below, then click{' '}
+                <span className="font-bold">Resubmit for Counselor Review</span> when ready.
+              </p>
+            </div>
+          ) : counselorReview?.notes ? (
             <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950 space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-sky-900">
                 <MessageSquare className="h-3.5 w-3.5 text-sky-700" />
@@ -882,6 +978,12 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                 </span>
               </div>
               <p className="whitespace-pre-wrap leading-relaxed">{counselorReview.notes}</p>
+            </div>
+          ) : null}
+
+          {counselorReview?.status === 'signed_off' && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900">
+              <span className="font-semibold">Signed off by your Counselor.</span> Any edits you make here may require your Counselor to review this requirement again.
             </div>
           )}
 
@@ -906,6 +1008,33 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
           value={draftValue}
           onChange={handleDraftChange}
         />
+
+        {counselorReview?.status === 'needs_revision' && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-amber-950">
+              <span className="font-bold">Finished updating Requirement {activeRequirement.number}?</span>{' '}
+              Notify your Merit Badge Counselor so they can review your revised work.
+            </div>
+            <button
+              type="button"
+              disabled={resubmitting}
+              onClick={() => void handleResubmitForReview(activeRequirement)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60 transition"
+            >
+              <Send className="h-4 w-4" />
+              <span>{resubmitting ? 'Resubmitting...' : 'Resubmit for Counselor Review'}</span>
+            </button>
+          </div>
+        )}
+
+        {(counselorReview?.status === 'resubmitted' || resubmitSuccessReqId === activeRequirement.id) && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs font-medium text-indigo-900 flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-indigo-700 shrink-0" />
+            <span>
+              Resubmitted for Counselor review. Your Merit Badge Counselor has been notified.
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-3 pt-2">
           <button
@@ -1422,6 +1551,11 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
                         Needs Revision
                       </span>
                     )}
+                    {review?.status === 'resubmitted' && (
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                        Resubmitted
+                      </span>
+                    )}
                   </div>
                   <span className="text-[11px] font-medium text-slate-500 shrink-0">
                     {state === 'completed'
@@ -1603,16 +1737,6 @@ export function BadgeWorkspacePage({ profile }: { profile: ScoutProfile }) {
         onRestore={handleRestoreRevision}
       />
 
-      {auth.currentUser?.uid && (badge?.id || enrollment?.badgeId) && (
-        <WorkbookCounselorPanel
-          scoutUid={auth.currentUser.uid}
-          scoutName={scoutDisplayName}
-          scoutEmail={auth.currentUser?.email || (profile as any)?.email}
-          scoutMemberId={(profile as any)?.memberId}
-          badgeId={String(badge?.id || enrollment?.badgeId)}
-          badgeName={String(badge?.name || badge?.id || enrollment?.badgeId)}
-        />
-      )}
     </div>
   );
 }

@@ -247,6 +247,7 @@ function renderStructuredValue(val?: StructuredResponseValue, depth = 0): React.
 function reviewStatusLabel(status: CounselorReviewStatus): string {
   if (status === 'signed_off') return 'Signed Off';
   if (status === 'needs_revision') return 'Needs Revision';
+  if (status === 'resubmitted') return 'Resubmitted by Scout';
   return 'Not Reviewed';
 }
 
@@ -972,6 +973,11 @@ export function CounselorWorkbookPage() {
                               <AlertTriangle className="h-3 w-3" /> Needs Revision
                             </span>
                           )}
+                          {savedReview?.status === 'resubmitted' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                              <CircleDot className="h-3 w-3" /> Resubmitted by Scout
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-line">
                           {req.officialText}
@@ -979,6 +985,15 @@ export function CounselorWorkbookPage() {
                       </div>
                     </div>
                   </div>
+
+                  {savedReview?.status === 'resubmitted' && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs text-indigo-950">
+                      <span className="font-bold">Updated by Scout: </span>
+                      {scoutDisplayName} revised and resubmitted this requirement for your review. Review the updated answer below and mark it{' '}
+                      <span className="font-semibold">Signed Off</span> or{' '}
+                      <span className="font-semibold">Needs Revision</span>.
+                    </div>
+                  )}
 
                   {/* Scout's Structured Response */}
                   <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 space-y-1.5">

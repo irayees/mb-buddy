@@ -148,7 +148,11 @@ export interface StructuredResponseValue {
   selectedOptionIds?: string[];
 }
 
-export type CounselorReviewStatus = 'not_reviewed' | 'needs_revision' | 'signed_off';
+export type CounselorReviewStatus =
+  | 'not_reviewed'
+  | 'needs_revision'
+  | 'resubmitted'
+  | 'signed_off';
 
 export interface CounselorRequirementReview {
   status: CounselorReviewStatus;
@@ -156,6 +160,7 @@ export interface CounselorRequirementReview {
   updatedByUid?: string;
   updatedByName?: string;
   updatedAt?: unknown;
+  resubmittedAt?: string;
 }
 
 export interface RequirementResponseDoc {
